@@ -45,3 +45,12 @@ Tauri 命令 `make_http_request` 调豆瓣是通的（200），空是因为 `dou
 - 原生 BACK：网页没接管时先 `webView.canGoBack() → goBack()`
 - 当前 URL 不是本站（非 `tauri.localhost` / `file://`）时，方向键交还 WebView
 - 长按返回 2 秒直接退出，连续 BACK 兜底 5 次
+
+## 9. 播放页 TV 按键全不生效
+`player_vars.js` 用 `let dp = null` 声明 DPlayer 实例。`let` 是全局词法绑定，**不是 `window` 属性**，
+所以 `playerDp()` 里 `window.dp` 永远 `undefined` → 进全屏/快进/控制条全部静默失效。
+解法：直接读 `dp`（`typeof dp !== 'undefined' && dp`），`window.dp` 只作兜底。
+
+## 10. 全屏按返回退不出来
+`DPlayer.fullScreen.cancel()` 不带参数时默认退的是**浏览器全屏**，而 TV 用的是 web 全屏（`dplayer-fulled`）。
+解法：`cancel('web')`，并在 400ms 后兜底移除 `dplayer-fulled` / `dplayer-web-fullscreen-fix`。

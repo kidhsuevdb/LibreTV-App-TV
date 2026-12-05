@@ -5,7 +5,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 应用名 | LibreTV TV |
+| 应用名 | LibreTV 电视版（桌面显示 LibreTV TV） |
 | 包名 | `com.libretv.tv`（与手机版 `com.libretv.app` 不冲突，可共存） |
 | 版本线 | `2.0.<run_number>` |
 | 目标设备 | 创维 65A3：Android 10 / SDK 29 / **armv7 32 位** / WebView Chromium 74 / 1920×1080@240dpi |

@@ -68,7 +68,8 @@
       'body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}',
       'body.tv-rail main{padding-left:112px !important;padding-bottom:24px !important}',
       'body.tv-rail footer,body.tv-player footer{display:none !important}',
-      '.tv-card-focus.tv-focus{outline-offset:-4px !important;box-shadow:inset 0 0 0 4px rgba(245,197,24,.22)}',
+      '.tv-card-focus.tv-focus{outline:none !important;position:relative !important;box-shadow:none !important}',
+      '.tv-card-focus.tv-focus::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:4px solid #f5c518;border-radius:inherit;pointer-events:none;z-index:20}',
       '.dplayer.tv-focus{outline-offset:-4px !important}'].join('\n');
     document.head.appendChild(st);
   }

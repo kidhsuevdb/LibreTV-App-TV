@@ -1,5 +1,13 @@
 // 全局变量
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","xiaomaomi","dyttzy", "bfzy", "ruyi"]'); // 默认选中天涯资源、暴风资源和如意资源
+// 只保留仍然存在的源，避免旧 localStorage 里残留已删除的 key
+const DEFAULT_SELECTED_APIS = ['ffzy', 'zuid', 'zy360', 'mdzy', 'heimuer'];
+let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || 'null') || DEFAULT_SELECTED_APIS.slice();
+try {
+  selectedAPIs = selectedAPIs.filter(k => (typeof API_SITES !== 'undefined' && API_SITES[k]) || String(k).indexOf('custom_') === 0);
+  if (!selectedAPIs.length) selectedAPIs = DEFAULT_SELECTED_APIS.slice();
+} catch (e) {
+  selectedAPIs = DEFAULT_SELECTED_APIS.slice();
+}
 let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
 
 // 添加当前播放的集数索引

@@ -54,7 +54,7 @@ function initializeApp() {
   // 设置默认API选择（如果是第一次加载）
   if (!localStorage.getItem('hasInitializedDefaults')) {
     // 仅选择天涯资源、暴风资源和如意资源
-    selectedAPIs = ["tyyszy", "xiaomaomi", "bfzy", "dyttzy", "ruyi"];
+    selectedAPIs = ["ffzy", "zuid", "zy360", "mdzy", "heimuer"];
     localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
 
     // 默认选中过滤开关

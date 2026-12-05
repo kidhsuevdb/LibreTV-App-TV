@@ -54,3 +54,13 @@ Tauri 命令 `make_http_request` 调豆瓣是通的（200），空是因为 `dou
 ## 10. 全屏按返回退不出来
 `DPlayer.fullScreen.cancel()` 不带参数时默认退的是**浏览器全屏**，而 TV 用的是 web 全屏（`dplayer-fulled`）。
 解法：`cancel('web')`，并在 400ms 后兜底移除 `dplayer-fulled` / `dplayer-web-fullscreen-fix`。
+
+## 11. 一张海报要按三四次方向键才能过
+豆瓣/筛选的海报卡在 DOM 里是「海报 div + 标题 button」两个独立可点节点，焦点层按“任意可点元素”收集，
+于是同一张卡占了两个焦点位；标题按钮的焦点框又被卡片 `overflow:hidden` 裁掉，看起来像“选中了一条横线”。
+解法（2.0.6）：`tv_nav.js` 的 `collect()` 按“卡容器”归并（同宽、更高、图片数 1~2），一张卡一个焦点位；
+OK 时点 `__tvAction` 记录的原始节点。
+
+## 12. 自绘键盘打不了中文
+自绘键盘只发送 26 个字母 + 数字，而采集站搜索必须用中文片名，等于不可用。
+解法（2.0.6）：停用自绘键盘，输入框不再 `readOnly`，OK 返回 `ime` 交给原生 `showIme()` 拉起系统输入法。

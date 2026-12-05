@@ -116,7 +116,7 @@
       out.push(el);
     }
     // 同一个 onclick 的嵌套元素只留最外层，避免海报和标题按钮重复聚焦
-    return out.filter(function (el) {
+    out = out.filter(function (el) {
       var oc = el.getAttribute && el.getAttribute('onclick');
       if (!oc) return true;
       for (var k = 0; k < out.length; k++) {
@@ -125,6 +125,50 @@
       }
       return true;
     });
+    // 一张海报卡在 DOM 里常被拆成「海报 / 标题」两个可点节点：
+    // 这里按“卡容器”归并，一张卡只留一个焦点位
+    var roots = [], owner = [];
+    for (var m = 0; m < out.length; m++) {
+      var rt = cardRoot(out[m]) || out[m];
+      if (roots.indexOf(rt) === -1) {
+        roots.push(rt);
+        owner.push(out[m]);
+      }
+    }
+    for (var n = 0; n < roots.length; n++) {
+      try {
+        roots[n].__tvAction = roots[n] === owner[n] ? null : owner[n];
+      } catch (e) {}
+    }
+    return roots;
+  }
+  /** 找一张卡的容器：先向上找到最近的含图祖先，再在「同宽、更高、图片数 1~2」的范围里继续上探 */
+  function cardRoot(el) {
+    if (!el || !el.getBoundingClientRect) return el;
+    var baseW = el.getBoundingClientRect().width;
+    if (baseW < 80) return el;
+    var card = el, i = 0;
+    while (card && i++ < 4) {
+      if (card.getElementsByTagName && card.getElementsByTagName('img').length > 0) break;
+      var up = card.parentElement;
+      if (!up || up === document.body) { card = null; break; }
+      var ur = up.getBoundingClientRect();
+      if (ur.width > baseW * 1.6 + 24) { card = null; break; }
+      card = up;
+    }
+    if (!card) return el;
+    for (var hops = 0; hops < 4; hops++) {
+      var p = card.parentElement;
+      if (!p || p === document.body) break;
+      var imgs = p.getElementsByTagName('img').length;
+      if (imgs < 1 || imgs > 2) break;
+      var cr = card.getBoundingClientRect(),
+        pr = p.getBoundingClientRect();
+      if (pr.width < 80 || Math.abs(pr.width - cr.width) > 6) break;
+      if (pr.height < cr.height + 10) break;
+      card = p;
+    }
+    return card;
   }
   function list() {
     return collect(scopeRoot());
@@ -655,7 +699,7 @@
         return 'ime';
       }
       try {
-        el.click();
+        (el.__tvAction || el).click();
       } catch (e) {}
       handleClickSideEffects(el);
       focusIntoOverlay();
@@ -711,14 +755,14 @@
     }
     var el = curEl;
     if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-      openKeyboard(el);
-      return 'handled';
+      // 交给原生 showIme()，拉起系统输入法（酷开 T9）
+      return 'ime';
     }
     if (el.tagName === 'SELECT') {
       return 'ime';
     }
     try {
-      el.click();
+      (el.__tvAction || el).click();
     } catch (e) {}
     handleClickSideEffects(el);
     focusIntoOverlay();
@@ -778,10 +822,10 @@
       document.body.classList.add(qs('bottomNav') ? 'tv-rail' : IS_PLAYER ? 'tv-player' : 'tv-doc');
     } catch (e) {}
     blockExternal();
-    // 搜索框交给自绘键盘，禁止系统输入法弹出（否则 T9 全拼很难用）
+    // 输入框交回系统输入法（酷开 T9 全拼）；自绘键盘只打英文，已停用
     setTimeout(function () {
       var si = document.getElementById('searchInput');
-      if (si) { try { si.readOnly = true; } catch (e) {} }
+      if (si) { try { si.readOnly = false; si.removeAttribute('readonly'); } catch (e) {} }
     }, 800);
     log('TV mode on', IS_PLAYER ? 'player' : 'main');
     if (IS_PLAYER) {

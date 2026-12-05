@@ -108,6 +108,8 @@
       var el = nodes[i];
       if (el.tagName === 'INPUT' && el.type === 'hidden') continue;
       if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') continue;
+      // 播放页的“返回”按钮交给遥控器 BACK，不进焦点表，避免一进来 OK 就退出
+      if (IS_PLAYER && el.id === 'goBack') continue;
       var clicky = el.hasAttribute('onclick') || el.getAttribute('role') === 'button' || String(el.className || '').indexOf('cursor-pointer') >= 0;
       if (el.tabIndex < 0 && !clicky) continue;
       if (!visible(el)) continue;
@@ -164,6 +166,10 @@
     }
   }
   function pickDefault() {
+    if (IS_PLAYER) {
+      var dp = playerDp();
+      if (dp && dp.container && visible(dp.container)) return dp.container;
+    }
     var l = list();
     if (!l.length) return null;
     var header = document.querySelector('header');
@@ -472,6 +478,11 @@
 
   /* ---------------- 播放页 ---------------- */
   function playerDp() {
+    // player_vars.js 用 `let dp` 声明：它是全局词法绑定，不是 window 属性，
+    // 所以必须直接读 dp，读 window.dp 永远是 undefined
+    try {
+      if (typeof dp !== 'undefined' && dp) return dp;
+    } catch (e) {}
     try {
       return window.dp || null;
     } catch (e) {
@@ -508,7 +519,8 @@
     document.body.classList.remove('tv-cinema');
     userExitedCinema = true;
     setTimeout(function () {
-      focusEl(qs('goBack'), true);
+      var dp = playerDp();
+      focusEl(dp && dp.container ? dp.container : qs('goBack'), true);
     }, 250);
   }
   function togglePlay() {

@@ -26,11 +26,22 @@ Chromium 74 解析失败 → 整个文件不执行 → `initDouban` 未定义、
 
 ## 5. 全屏后没有控制条、返回直接回首页
 自己加的“开播自动进影院全屏”把页面控制条（含换源）盖住；OK 又被拦成播放暂停；没有返回栈。
-解法（待做）：去掉自动全屏；OK 进全屏，全屏内 OK 呼出控制条，BACK 先退全屏回原页面。
+解法（2.0.2 已做）：去掉自动全屏；视频框做成可聚焦元素，OK 进全屏；全屏内 OK 先呼出控制条；BACK 先退全屏回播放页。
 
 ## 6. 底部导航和内容重叠
 导航是 `position:fixed` 的 72px 条，最后一行卡片被压住，方向键也在两者间乱跳。
-解法：内容区底部留 88px；导航内左右只在导航里走，内容区优先。
+解法（2.0.2 已做）：底栏改左侧 112px 竖排导航，不再覆盖内容；内容区 `padding-left:112px`，← 进导航、→ 回内容。
 
 ## 7. 豆瓣“接口 200 但页面空”
 Tauri 命令 `make_http_request` 调豆瓣是通的（200），空是因为 `douban_logic.js` 没执行（见第 3 条），不是网络。
+
+## 8. 点「捐赠」跳进 UNICEF 官网，退不出来
+播放页页脚的 `target="_blank"` 外链在 Tauri WebView 里没有新窗口可开，直接在当前页打开，LibreTV 被顶掉。
+外链页上没有 `tv_nav.js`，原生注入 `__tvKey` 返回空；而 `dispatchKeyEvent` 在 TV 模式永远 `return true`，
+方向键全被吞、BACK 只走「连按 3 次退出」的兜底 —— 用户以为中了广告，两下就被踢回桌面。
+
+解法（2.0.2 已做）：
+- 删掉所有外链（`unicef.org` 8 处），JS 层再拦一层（capture click + 覆盖 `window.open`）
+- 原生 BACK：网页没接管时先 `webView.canGoBack() → goBack()`
+- 当前 URL 不是本站（非 `tauri.localhost` / `file://`）时，方向键交还 WebView
+- 长按返回 2 秒直接退出，连续 BACK 兜底 5 次

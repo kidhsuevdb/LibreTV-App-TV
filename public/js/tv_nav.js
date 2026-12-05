@@ -13,6 +13,7 @@
   var IS_PLAYER = /player\.html$/i.test(location.pathname.split('?')[0]);
   var active = false;
   var curEl = null;
+  var lastContentEl = null;
   var lastBackAt = 0;
   var autoCinemaDone = false;
   var userExitedCinema = false;
@@ -58,7 +59,16 @@
     if (qs('lv-tv-css')) return;
     var st = document.createElement('style');
     st.id = 'lv-tv-css';
-    st.textContent = ['html{font-size:18px}', '::-webkit-scrollbar{width:0;height:0}', '.tv-focus{outline:4px solid #f5c518 !important;outline-offset:3px !important;', '  border-radius:10px;box-shadow:0 0 0 7px rgba(245,197,24,.22);z-index:9;position:relative}', 'body.tv-cinema .tv-focus{outline:none !important;box-shadow:none}', '#lv-tv-toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;', '  background:rgba(0,0,0,.86);color:#fff;padding:10px 22px;border-radius:999px;font-size:15px;', '  border:1px solid rgba(255,255,255,.18);display:none;pointer-events:none}', '#lv-tv-toast.show{display:block}'].join('\n');
+    st.textContent = ['html{font-size:18px}', '::-webkit-scrollbar{width:0;height:0}', '.tv-focus{outline:4px solid #f5c518 !important;outline-offset:3px !important;', '  border-radius:10px;box-shadow:0 0 0 7px rgba(245,197,24,.22);z-index:9;position:relative}', 'body.tv-cinema .tv-focus{outline:none !important;box-shadow:none}', '#lv-tv-toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;', '  background:rgba(0,0,0,.86);color:#fff;padding:10px 22px;border-radius:999px;font-size:15px;', '  border:1px solid rgba(255,255,255,.18);display:none;pointer-events:none}', '#lv-tv-toast.show{display:block}',
+      'body.tv-rail #bottomNav{top:0;bottom:0;right:auto;left:0;width:112px;height:auto;flex-direction:column;justify-content:center;align-items:stretch;gap:4px;padding:14px 10px;background:#0b0d12;border-top:0;border-right:1px solid #2a2f3a}',
+      'body.tv-rail #bottomNav .nav-item{flex:0 0 auto;width:100%;padding:12px 4px;border-radius:14px;opacity:.62;transition:opacity .15s,background .15s}',
+      'body.tv-rail #bottomNav .nav-item.active{opacity:1;background:rgba(219,39,119,.16)}',
+      'body.tv-rail #bottomNav .nav-item svg{width:32px;height:32px;margin-bottom:6px}',
+      'body.tv-rail #bottomNav .nav-item span{font-size:15px;line-height:1}',
+      'body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}',
+      'body.tv-rail main{padding-left:112px !important;padding-bottom:24px !important}',
+      'body.tv-rail footer,body.tv-player footer{display:none !important}',
+      '.dplayer.tv-focus{outline-offset:-4px !important}'].join('\n');
     document.head.appendChild(st);
   }
   function toast(msg, ms) {
@@ -143,7 +153,8 @@
         el.focus();
       } catch (e2) {}
     }
-    if (scroll !== false) {
+    if (zoneOf(el) !== 'nav') lastContentEl = el;
+    if (scroll !== false && zoneOf(el) !== 'nav') {
       try {
         el.scrollIntoView({
           block: 'nearest',
@@ -162,6 +173,7 @@
     for (var i = 0; i < l.length; i++) {
       var el = l[i];
       if (footer && footer.contains(el)) continue;
+      if (zoneOf(el) === 'nav') continue;
       if (header && header.contains(el)) {
         if (!fallback) fallback = el;
         continue;
@@ -327,6 +339,31 @@
   function zoneOf(el) {
     return el && el.closest && el.closest('#bottomNav') ? 'nav' : 'content';
   }
+  function navItems() {
+    var n = qs('bottomNav');
+    return n ? collect(n) : [];
+  }
+  function nearestNav(cy) {
+    var items = navItems();
+    var best = null,
+      bd = Infinity;
+    for (var i = 0; i < items.length; i++) {
+      var r = rect(items[i]);
+      var d = Math.abs(r.top + r.height / 2 - cy);
+      if (d < bd) {
+        bd = d;
+        best = items[i];
+      }
+    }
+    return best;
+  }
+  function focusNav() {
+    var items = navItems();
+    if (!items.length) return false;
+    var active = document.querySelector('#bottomNav .nav-item.active');
+    focusEl(active && items.indexOf(active) >= 0 ? active : items[0]);
+    return true;
+  }
   function pick(dir) {
     var l = list();
     if (!l.length) return null;
@@ -335,11 +372,27 @@
     var cr = rect(curEl);
     var ccx = cr.left + cr.width / 2,
       ccy = cr.top + cr.height / 2;
+    // 左侧导航是独立分区：上下只在导航内走，右键回内容，左键到头
+    if (curZone === 'nav') {
+      if (dir === 'left') return null;
+      if (dir === 'right') {
+        if (lastContentEl && document.body.contains(lastContentEl) && visible(lastContentEl)) return lastContentEl;
+        var d = pickDefault();
+        return d && zoneOf(d) !== 'nav' ? d : null;
+      }
+      var items = navItems();
+      var idx = items.indexOf(curEl);
+      if (idx < 0) return items[0] || null;
+      if (dir === 'up') return items[idx - 1] || null;
+      if (dir === 'down') return items[idx + 1] || null;
+      return null;
+    }
     var best = null,
       bestScore = Infinity;
     for (var i = 0; i < l.length; i++) {
       var el = l[i];
       if (el === curEl) continue;
+      if (zoneOf(el) === 'nav') continue;
       var r = rect(el);
       if (r.width < 6 || r.height < 6) continue;
       var x = r.left + r.width / 2,
@@ -356,15 +409,13 @@
         var ovx = Math.max(0, Math.min(cr.right, r.right) - Math.max(cr.left, r.left));
         score = Math.abs(dy) + (ovx > 0 ? 0 : Math.abs(dx) * 3);
       }
-      // 底部导航是 fixed 的，会和最后一行卡片在空间上重叠：
-      // 已经站在导航上时，左右只在导航内移动；在内容区时导航要加惩罚，避免乱跳。
-      if (curZone === 'nav' && (dir === 'left' || dir === 'right') && zoneOf(el) !== 'nav') continue;
-      if (curZone === 'content' && zoneOf(el) === 'nav') score += 800;
       if (score < bestScore) {
         bestScore = score;
         best = el;
       }
     }
+    // 内容区最左列再按左 → 进左侧导航
+    if (!best && dir === 'left' && qs('bottomNav')) return nearestNav(ccy);
     return best;
   }
   function move(dir) {
@@ -433,7 +484,7 @@
       if (inCinema()) {
         document.body.classList.add('tv-cinema');
         clearRing();
-        toast('OK 播放/暂停 · 左右快进 · 返回退出全屏', 2600);
+        toast('OK 呼出控制条 · 左右快进 · 返回退出全屏', 2600);
       }
     }, 500);
   }
@@ -473,18 +524,14 @@
     if (!dp) return;
     autoCinemaDone = true;
     try {
-      dp.on('play', function () {
-        if (userExitedCinema) return;
+      // 视频框自己成为可聚焦元素：OK 才进全屏，不再自动进全屏
+      if (dp.container) {
+        dp.container.setAttribute('tabindex', '0');
+        dp.container.setAttribute('data-lv-video', '1');
         setTimeout(function () {
-          if (!inCinema()) enterCinema();
-        }, 300);
-      });
-      // 页面打开时可能已经自动开播（play 事件已经过去），这里补一次
-      setTimeout(function () {
-        try {
-          if (dp.video && !dp.video.paused && dp.video.readyState >= 2 && !userExitedCinema && !inCinema()) enterCinema();
-        } catch (e) {}
-      }, 1500);
+          if (!curEl) focusEl(dp.container);
+        }, 400);
+      }
       dp.on('fullscreen', function () {
         document.body.classList.remove('tv-cinema');
       });
@@ -493,9 +540,33 @@
       });
     } catch (e) {}
   }
+  function isVideoEl(el) {
+    var dp = playerDp();
+    return !!(dp && dp.container && el === dp.container);
+  }
+  function controlsOn() {
+    var dp = playerDp();
+    try {
+      return !!(dp && dp.container && !dp.container.classList.contains('dplayer-hide-controller'));
+    } catch (e) {
+      return false;
+    }
+  }
+  function showControls() {
+    var dp = playerDp();
+    try {
+      dp.container.classList.remove('dplayer-hide-controller');
+      if (dp.controller && dp.controller.setAutoHide) dp.controller.setAutoHide();
+    } catch (e) {}
+  }
   function playerKey(name) {
     if (inCinema()) {
       if (name === 'OK') {
+        // 第一次 OK 呼出控制条，控制条出来后再 OK 才是播放/暂停
+        if (!controlsOn()) {
+          showControls();
+          return 'handled';
+        }
         togglePlay();
         return 'handled';
       }
@@ -512,15 +583,13 @@
         return 'handled';
       }
       if (name === 'UP' || name === 'DOWN') {
-        toast('返回键退出全屏，才能选集 / 换源', 1600);
+        showControls();
         return 'handled';
       }
     }
     if (name === 'BACK') {
-      if (curEl) {
-        clearRing();
-        return 'handled';
-      }
+      // 播放页永远先回列表/搜索页，不再先“清焦点”白按一次
+      clearRing();
       if (typeof window.goBack === 'function') {
         try {
           window.goBack({
@@ -539,6 +608,10 @@
     if (name === 'OK') {
       if (!curEl) {
         focusEl(pickDefault());
+        return 'handled';
+      }
+      if (isVideoEl(curEl)) {
+        enterCinema();
         return 'handled';
       }
       var el = curEl;
@@ -577,6 +650,19 @@
           return 'handled';
         } catch (e) {}
       }
+    }
+    if (!qs('bottomNav')) {
+      if (history.length > 1) {
+        history.back();
+        return 'handled';
+      }
+      window.location.href = 'index.html';
+      return 'handled';
+    }
+    if (curEl && zoneOf(curEl) !== 'nav') {
+      focusNav();
+      toast('已回到导航 · 按 → 回内容，再按返回退出', 2000);
+      return 'handled';
     }
     var now = Date.now();
     if (now - lastBackAt < 2200) return 'exit';
@@ -624,10 +710,41 @@
       return 'handled';
     }
   }
+  /** 电视版不打开任何外部网页：点外链只提示，不让 WebView 跳走 */
+  function blockExternal() {
+    if (window.__lvBlockExt) return;
+    window.__lvBlockExt = true;
+    document.addEventListener('click', function (e) {
+      var t = e.target;
+      var a = null;
+      try {
+        a = t && t.closest ? t.closest('a[href]') : null;
+      } catch (err) {}
+      if (!a) return;
+      var href = String(a.getAttribute('href') || '');
+      if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return;
+      if (/^(\.\/)?(index|player|about|privacy|watch)\.html/i.test(href) || href.indexOf('./') === 0) return;
+      if (/^https?:/i.test(href) || a.getAttribute('target') === '_blank') {
+        e.preventDefault();
+        e.stopPropagation();
+        toast('电视版不打开外部网页', 1600);
+      }
+    }, true);
+    try {
+      window.open = function () {
+        toast('电视版不打开外部网页', 1600);
+        return null;
+      };
+    } catch (e) {}
+  }
   function activate() {
     if (active) return;
     active = true;
     injectCss();
+    try {
+      document.body.classList.add(qs('bottomNav') ? 'tv-rail' : IS_PLAYER ? 'tv-player' : 'tv-doc');
+    } catch (e) {}
+    blockExternal();
     // 搜索框交给自绘键盘，禁止系统输入法弹出（否则 T9 全拼很难用）
     setTimeout(function () {
       var si = document.getElementById('searchInput');

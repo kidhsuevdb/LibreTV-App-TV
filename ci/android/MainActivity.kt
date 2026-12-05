@@ -42,6 +42,7 @@ class MainActivity : TauriActivity() {
     private var imeOpen = false
     private var backStrikes = 0
     private var lastBackAt = 0L
+    private var backHold: Runnable? = null
 
     private val poll = object : Runnable {
         override fun run() {
@@ -185,7 +186,18 @@ class MainActivity : TauriActivity() {
         }
     }
 
+    /** 当前 WebView 是否还在 LibreTV 自己的页面（Tauri 本地资源） */
+    private fun isLocalPage(url: String?): Boolean {
+        if (url == null) return true
+        return url.startsWith("http://tauri.localhost") ||
+            url.startsWith("https://tauri.localhost") ||
+            url.startsWith("file://") ||
+            url.startsWith("asset://") ||
+            url.startsWith("about:")
+    }
+
     private fun sendKey(name: String) {
+        if (webView == null) webView = findWebView(window.decorView)
         val wv = webView ?: return
         val js = "(function(){try{window.__TV_MODE=true;if(window.__tvBoot)window.__tvBoot();" +
             "return (window.__tvKey&&window.__tvKey('" + name + "'))||'';}catch(e){return '';}})()"
@@ -200,20 +212,31 @@ class MainActivity : TauriActivity() {
                         } catch (_: Throwable) {
                         }
                     }
-                }
-                if (name == "BACK" && r.isEmpty()) {
-                    // 网页没响应（还在加载/崩溃）：连按 3 次直接退出，避免用户被锁死
-                    val now = System.currentTimeMillis()
-                    if (now - lastBackAt < 4000) backStrikes++ else backStrikes = 1
-                    lastBackAt = now
-                    if (backStrikes >= 3) {
-                        try {
-                            finish()
-                        } catch (_: Throwable) {
+                    else -> {
+                        if (name == "BACK" && r.isEmpty()) {
+                            // 网页没接管返回（外链页 / 还在加载）：先让 WebView 自己回退，
+                            // 回不去才计数退出，避免一次误跳就把 App 杀掉
+                            if (wv.canGoBack()) {
+                                backStrikes = 0
+                                try {
+                                    wv.goBack()
+                                } catch (_: Throwable) {
+                                }
+                            } else {
+                                val now = System.currentTimeMillis()
+                                if (now - lastBackAt < 4000) backStrikes++ else backStrikes = 1
+                                lastBackAt = now
+                                if (backStrikes >= 5) {
+                                    try {
+                                        finish()
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+                            }
+                        } else if (name == "BACK") {
+                            backStrikes = 0
                         }
                     }
-                } else if (name == "BACK") {
-                    backStrikes = 0
                 }
             }
         } catch (_: Throwable) {
@@ -230,8 +253,50 @@ class MainActivity : TauriActivity() {
             }
             return super.dispatchKeyEvent(event)
         }
+        if (webView == null) webView = findWebView(window.decorView)
+        val wv = webView
+        // 已经离开 LibreTV（跳进了网页）：方向键还给 WebView，BACK 只做网页回退
+        if (wv != null && !isLocalPage(wv.url)) {
+            if (name == "BACK") {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (wv.canGoBack()) {
+                        try {
+                            wv.goBack()
+                        } catch (_: Throwable) {
+                        }
+                    } else {
+                        try {
+                            finish()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_UP) {
+            if (name == "BACK") {
+                backHold?.let { handler.removeCallbacks(it) }
+                backHold = null
+            }
+            return true
+        }
         if (event.action != KeyEvent.ACTION_DOWN) return true
         if (event.repeatCount > 0 && (name == "OK" || name == "BACK")) return true
+        // 长按返回 2 秒 = 直接退出（最后的逃生口）
+        if (name == "BACK") {
+            backHold?.let { handler.removeCallbacks(it) }
+            val hold = Runnable {
+                backHold = null
+                try {
+                    finish()
+                } catch (_: Throwable) {
+                }
+            }
+            backHold = hold
+            handler.postDelayed(hold, 2000)
+        }
         sendKey(name)
         return true
     }
@@ -268,6 +333,8 @@ class MainActivity : TauriActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(poll)
+        backHold?.let { handler.removeCallbacks(it) }
+        backHold = null
         super.onDestroy()
     }
 

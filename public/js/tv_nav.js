@@ -514,9 +514,18 @@
   function exitCinema() {
     var dp = playerDp();
     try {
-      if (dp && dp.fullScreen) dp.fullScreen.cancel();
+      // 必须传 'web'，DPlayer 的 cancel() 默认是浏览器全屏，传空会退不掉
+      if (dp && dp.fullScreen) dp.fullScreen.cancel('web');
     } catch (e) {}
     document.body.classList.remove('tv-cinema');
+    setTimeout(function () {
+      try {
+        if (dp && dp.container && dp.container.classList.contains('dplayer-fulled')) {
+          dp.container.classList.remove('dplayer-fulled');
+          document.body.classList.remove('dplayer-web-fullscreen-fix');
+        }
+      } catch (e) {}
+    }, 400);
     userExitedCinema = true;
     setTimeout(function () {
       var dp = playerDp();

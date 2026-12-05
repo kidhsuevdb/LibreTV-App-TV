@@ -26,11 +26,12 @@
 - 导航 `position:fixed` 全高，内容区 `padding-left:112px`；`footer` 在电视模式隐藏。
 - 外链一律拦截：删链接 + capture click 拦截 + `window.open` 兜底；原生 BACK 在网页无响应时先 `webView.canGoBack()`。
 
-## 卡片归并（2.0.6）
+## 卡片归并（2.0.9）
 
 - `collect()` 不再“一个可点节点一个焦点位”，而是先向上找卡容器（同宽、更高、图片 1~2 张），一张卡一个焦点。
 - 卡容器可能本身不可点，OK 时点 `__tvAction` 记录的原节点。
-- 收藏源只保留 5 个，搜索每源只取第 1 页（`maxPages: 1`），单源超时 5s。
+- 采集源只保留 5 个，搜索每源只取第 1 页（`maxPages: 1`），单源超时 5s。
+- 卡片焦点框用 `::after` 覆盖层 + `border` 画：海报会盖住 `outline`，只有覆盖层能保证四边都可见。
 
 ## 目标（对标 DpadTV）
 

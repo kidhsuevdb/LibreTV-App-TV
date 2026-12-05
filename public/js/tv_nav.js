@@ -389,6 +389,8 @@
     }
     var best = null,
       bestScore = Infinity;
+    var far = null,
+      farScore = Infinity;
     for (var i = 0; i < l.length; i++) {
       var el = l[i];
       if (el === curEl) continue;
@@ -404,6 +406,14 @@
         if (dir === 'right' ? dx < 6 : dx > -6) continue;
         var ov = Math.max(0, Math.min(cr.bottom, r.bottom) - Math.max(cr.top, r.top));
         score = Math.abs(dx) + (ov > 0 ? 0 : Math.abs(dy) * 3);
+        if (ov <= 0) {
+          // 不同行（比如上面那排分类条）不参与左右移动，只作最后兜底
+          if (score < farScore) {
+            farScore = score;
+            far = el;
+          }
+          continue;
+        }
       } else {
         if (dir === 'down' ? dy < 6 : dy > -6) continue;
         var ovx = Math.max(0, Math.min(cr.right, r.right) - Math.max(cr.left, r.left));
@@ -414,9 +424,11 @@
         best = el;
       }
     }
-    // 内容区最左列再按左 → 进左侧导航
-    if (!best && dir === 'left' && qs('bottomNav')) return nearestNav(ccy);
-    return best;
+    if (best) return best;
+    // 同一行已经到头：← 进左侧导航（导航不在时退回旧行为）
+    if (dir === 'left' && qs('bottomNav')) return nearestNav(ccy);
+    if (far) return far;
+    return null;
   }
   function move(dir) {
     var el = pick(dir);
@@ -769,7 +781,7 @@
     setInterval(function () {
       if (!active) return;
       if (curEl && (!document.body.contains(curEl) || !visible(curEl))) {
-        curEl = null;
+        clearRing();
         focusEl(pickDefault());
       }
     }, 1500);

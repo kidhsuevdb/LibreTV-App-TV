@@ -68,6 +68,7 @@
       'body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}',
       'body.tv-rail main{padding-left:112px !important;padding-bottom:24px !important}',
       'body.tv-rail footer,body.tv-player footer{display:none !important}',
+      '.tv-card-focus.tv-focus{outline-offset:-4px !important;box-shadow:inset 0 0 0 4px rgba(245,197,24,.22)}',
       '.dplayer.tv-focus{outline-offset:-4px !important}'].join('\n');
     document.head.appendChild(st);
   }
@@ -189,6 +190,11 @@
     curEl = el;
     try {
       el.classList.add('tv-focus');
+      // 海报卡用内侧描边，避免被 carousel 的 overflow 裁掉
+      if (el.querySelector && el.querySelector('img')) {
+        var pr = el.getBoundingClientRect();
+        if (pr.width >= 120 && pr.height >= 150) el.classList.add('tv-card-focus');
+      }
     } catch (e) {}
     try {
       el.focus({

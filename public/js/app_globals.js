@@ -5,6 +5,15 @@ let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || 'null') ||
 try {
   selectedAPIs = selectedAPIs.filter(k => (typeof API_SITES !== 'undefined' && API_SITES[k]) || String(k).indexOf('custom_') === 0);
   if (!selectedAPIs.length) selectedAPIs = DEFAULT_SELECTED_APIS.slice();
+  // 2.0.6 一次性迁移：旧版本可能把 5 个内置源外加一堆自定义源全选上，
+  // 这里只重置一次选中项，自定义源定义仍保留在设置里，可手动重新勾选
+  try {
+    if (localStorage.getItem('tvSourceMigrated') !== '6') {
+      selectedAPIs = DEFAULT_SELECTED_APIS.slice();
+      localStorage.setItem('tvSourceMigrated', '6');
+      localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+    }
+  } catch (e2) {}
 } catch (e) {
   selectedAPIs = DEFAULT_SELECTED_APIS.slice();
 }

@@ -448,10 +448,13 @@
             url: firstPlayUrl(it.vod_play_url),
             pic: it.vod_pic || '',
             time: it.vod_time || '',
-            remarks: it.vod_remarks || ''
+            remarks: it.vod_remarks || '',
+            type: [it.type_name, it.vod_class, it.vod_sub].filter(Boolean).join(' ')
           };
         }).filter(function (x) {
-          return x.title && x.url;
+          if (!x.title || !x.url) return false;
+          // 短剧/漫剧/综艺/体育 这类流水线内容不进首页（与 daily.mjs 规则一致）
+          return !/短剧|漫剧|体育|解说|综艺|预告|花絮/.test(x.type + ' ' + x.title);
         });
       }).catch(function () {
         return [];
@@ -460,11 +463,14 @@
     return Promise.all(jobs).then(function (all) {
       var items = [];
       var seen = {};
+      var per = {};
       for (var i = 0; i < all.length; i++) {
         for (var k = 0; k < all[i].length; k++) {
           var it = all[i][k];
           if (seen[it.title]) continue;
+          if ((per[it.source] || 0) >= 4) continue;
           seen[it.title] = 1;
+          per[it.source] = (per[it.source] || 0) + 1;
           items.push(it);
         }
       }

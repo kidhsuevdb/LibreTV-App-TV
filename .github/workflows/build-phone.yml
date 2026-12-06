@@ -1,0 +1,96 @@
+name: Build Phone APK (from LibreTV-App)
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "ABI target (aarch64 / armv7 / i686 / x86_64)"
+        default: "aarch64"
+        required: false
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout phone source
+        uses: actions/checkout@v4
+        with:
+          repository: kidhsuevdb/LibreTV-App
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Android SDK + NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "ndk;25.2.9519653 platform-tools"
+
+      - name: Export NDK_HOME
+        run: |
+          echo "NDK_HOME=${ANDROID_NDK_HOME}" >> $GITHUB_ENV
+          echo "NDK_HOME=${ANDROID_NDK_HOME}"
+
+      - name: Bump version
+        run: |
+          V="1.1.${{ github.run_number }}"
+          node -e "const fs=require('fs');const p='src-tauri/tauri.conf.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.version='$V';fs.writeFileSync(p,JSON.stringify(j,null,2));"
+          sed -i "s/^version = \".*\"/version = \"$V\"/" src-tauri/Cargo.toml
+          grep -m1 '"version"' src-tauri/tauri.conf.json
+          grep -m1 '^version' src-tauri/Cargo.toml
+
+      - name: Frontend deps
+        run: npm install
+
+      - name: Icons and android project
+        run: |
+          npx tauri icon icon.png
+          rm -rf src-tauri/gen/android
+          npx tauri android init
+
+      - name: Apply custom Android sources
+        run: node ci/apply-android.mjs
+
+      - name: Apply signing config
+        run: node ci/patch-gradle.mjs
+
+      - name: Build debug APK
+        run: |
+          TARGET="${{ github.event.inputs.target }}"
+          if [ -z "$TARGET" ]; then TARGET=aarch64; fi
+          echo "building for $TARGET"
+          npx tauri android build --apk --debug --target "$TARGET"
+
+      - name: Collect APK
+        run: |
+          find src-tauri/gen/android/app/build/outputs -name "*.apk" -ls
+          mkdir -p out
+          find src-tauri/gen/android/app/build/outputs -name "*.apk" -exec cp {} out/ \;
+          ls -l out
+
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: phone-apk-${{ github.run_number }}
+          name: LibreTV 手机版 #${{ github.run_number }}
+          files: out/*.apk
+          body: |
+            手机版 debug APK（arm64），源码来自 kidhsuevdb/LibreTV-App@${{ github.sha }}
+            源与播放提速：6 源 / 单页搜索 / 详情选 m3u8 线路 / 播放器防转圈

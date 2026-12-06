@@ -118,3 +118,8 @@ OK 时点 `__tvAction` 记录的原始节点。
 ## 18. 采集站改分享页后“源全挂了”
 现象：非凡/量子/红牛/火狐的 `vod_play_url` 是 `/share/<id>`、`/play/<id>`，探针拿到 HTML 判死，最后只剩 360 能播。
 解法：解析网页里的 `const url=` / `var main=` / 裸 m3u8 链接（带 `sign`），相对路径按页面 origin 补全，缓存 5 分钟；`/play/<id>` 可兜底加 `/index.m3u8`。
+
+## 19. 媒体列表重复 `#EXT-X-ENDLIST`
+现象：源探测显示可播（首片 206），进播放器 10 秒后提示换源；控制台 `levelParsingError 200`。
+原因：采集站播放列表尾部贴「签名行 + 重复最后两集 + 第二个 ENDLIST」，hls.js 1.6 直接拒绝整条列表。
+解法：自定义 loader 在 manifest/level 成功回调里截到第一个 `ENDLIST`；探针只测首片发现不了这类问题。

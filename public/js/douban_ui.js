@@ -63,6 +63,8 @@ async function fillAndSearchWithDouban(title) {
       resultsDiv.className = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4';
     }
     await search();
+    // 电视：结果出来后把焦点送进结果区，否则 OK 还停在已经隐藏的海报上
+    if (typeof window.__tvFocusResults === 'function') window.__tvFocusResults();
     if (window.innerWidth <= 768) window.scrollTo({
       top: 0,
       behavior: 'smooth'

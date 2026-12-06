@@ -59,18 +59,7 @@
     if (qs('lv-tv-css')) return;
     var st = document.createElement('style');
     st.id = 'lv-tv-css';
-    st.textContent = ['html{font-size:18px}', '::-webkit-scrollbar{width:0;height:0}', '.tv-focus{outline:4px solid #f5c518 !important;outline-offset:-4px !important;', '  border-radius:10px;box-shadow:0 0 0 7px rgba(245,197,24,.22);z-index:9;position:relative}', 'body.tv-cinema .tv-focus{outline:none !important;box-shadow:none}', '#lv-tv-toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;', '  background:rgba(0,0,0,.86);color:#fff;padding:10px 22px;border-radius:999px;font-size:15px;', '  border:1px solid rgba(255,255,255,.18);display:none;pointer-events:none}', '#lv-tv-toast.show{display:block}',
-      'body.tv-rail #bottomNav{top:0;bottom:0;right:auto;left:0;width:112px;height:auto;flex-direction:column;justify-content:center;align-items:stretch;gap:4px;padding:14px 10px;background:#0b0d12;border-top:0;border-right:1px solid #2a2f3a}',
-      'body.tv-rail #bottomNav .nav-item{flex:0 0 auto;width:100%;padding:12px 4px;border-radius:14px;opacity:.62;transition:opacity .15s,background .15s}',
-      'body.tv-rail #bottomNav .nav-item.active{opacity:1;background:rgba(219,39,119,.16)}',
-      'body.tv-rail #bottomNav .nav-item svg{width:32px;height:32px;margin-bottom:6px}',
-      'body.tv-rail #bottomNav .nav-item span{font-size:15px;line-height:1}',
-      'body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}',
-      'body.tv-rail main{padding-left:112px !important;padding-bottom:24px !important}',
-      'body.tv-rail footer,body.tv-player footer{display:none !important}',
-      '.tv-card-focus.tv-focus{outline:none !important;position:relative !important;box-shadow:none !important}',
-      '.tv-card-focus.tv-focus::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:4px solid #f5c518;border-radius:inherit;pointer-events:none;z-index:20}',
-      '.dplayer.tv-focus{outline-offset:-4px !important}'].join('\n');
+    st.textContent = ['html{font-size:18px}', '::-webkit-scrollbar{width:0;height:0}', '.tv-focus{outline:4px solid #f5c518 !important;outline-offset:-4px !important;', '  border-radius:10px;box-shadow:0 0 0 7px rgba(245,197,24,.22);z-index:9;position:relative}', 'body.tv-cinema .tv-focus{outline:none !important;box-shadow:none}', '#lv-tv-toast{position:fixed;left:50%;bottom:56px;transform:translateX(-50%);z-index:2147483647;', '  background:rgba(0,0,0,.86);color:#fff;padding:10px 22px;border-radius:999px;font-size:15px;', '  border:1px solid rgba(255,255,255,.18);display:none;pointer-events:none}', '#lv-tv-toast.show{display:block}', 'body.tv-rail #bottomNav{top:0;bottom:0;right:auto;left:0;width:112px;height:auto;flex-direction:column;justify-content:center;align-items:stretch;gap:4px;padding:14px 10px;background:#0b0d12;border-top:0;border-right:1px solid #2a2f3a}', 'body.tv-rail #bottomNav .nav-item{flex:0 0 auto;width:100%;padding:12px 4px;border-radius:14px;opacity:.62;transition:opacity .15s,background .15s}', 'body.tv-rail #bottomNav .nav-item.active{opacity:1;background:rgba(219,39,119,.16)}', 'body.tv-rail #bottomNav .nav-item svg{width:32px;height:32px;margin-bottom:6px}', 'body.tv-rail #bottomNav .nav-item span{font-size:15px;line-height:1}', 'body.tv-rail #bottomNav .nav-item.tv-focus{opacity:1;background:rgba(245,197,24,.18);outline-offset:-4px !important}', 'body.tv-rail main{padding-left:112px !important;padding-bottom:24px !important}', 'body.tv-rail footer,body.tv-player footer{display:none !important}', '.tv-card-focus.tv-focus{outline:none !important;position:relative !important;box-shadow:none !important}', '.tv-card-focus.tv-focus::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border:4px solid #f5c518;border-radius:inherit;pointer-events:none;z-index:20}', '.dplayer.tv-focus{outline-offset:-4px !important}'].join('\n');
     document.head.appendChild(st);
   }
   function toast(msg, ms) {
@@ -129,33 +118,79 @@
     });
     // 一张海报卡在 DOM 里常被拆成「海报 / 标题」两个可点节点：
     // 这里按“卡容器”归并，一张卡只留一个焦点位
-    var roots = [], owner = [];
+    var roots = [],
+      cands = [];
     for (var m = 0; m < out.length; m++) {
       var rt = cardRoot(out[m]) || out[m];
-      if (roots.indexOf(rt) === -1) {
+      var at = roots.indexOf(rt);
+      if (at === -1) {
         roots.push(rt);
-        owner.push(out[m]);
+        cands.push([out[m]]);
+      } else {
+        cands[at].push(out[m]);
       }
     }
+    // 焦点框画在卡容器上，但 OK 必须点“自带动作”的那个节点：
+    // 卡容器自己常有 cursor-pointer却没有 onclick，点它不会向下冒泡到海报的 onclick。
     for (var n = 0; n < roots.length; n++) {
+      var pick = null;
+      if (hasAction(roots[n])) {
+        pick = roots[n];
+      } else {
+        var cs = cands[n];
+        for (var q = 0; q < cs.length; q++) {
+          if (cs[q] !== roots[n] && hasAction(cs[q])) {
+            pick = cs[q];
+            break;
+          }
+        }
+      }
       try {
-        roots[n].__tvAction = roots[n] === owner[n] ? null : owner[n];
+        roots[n].__tvAction = pick && pick !== roots[n] ? pick : null;
       } catch (e) {}
     }
     return roots;
+  }
+  /** 这个节点自己是否带动作（onclick / 外链 / data-url） */
+  function hasAction(el) {
+    if (!el || !el.getAttribute) return false;
+    if (el.getAttribute('onclick')) return true;
+    if (el.getAttribute('data-url')) return true;
+    if (el.tagName === 'A') return true;
+    return false;
+  }
+  /** 真要点的节点：自己没有动作时，取卡内第一个有动作且可见的后代 */
+  function actionOf(el) {
+    if (!el) return el;
+    if (hasAction(el)) return el;
+    var kids = [];
+    try {
+      kids = el.querySelectorAll ? el.querySelectorAll('[onclick],[data-url],a[href]') : [];
+    } catch (e) {}
+    for (var i = 0; i < kids.length; i++) {
+      if (hasAction(kids[i]) && visible(kids[i])) return kids[i];
+    }
+    return el;
   }
   /** 找一张卡的容器：先向上找到最近的含图祖先，再在「同宽、更高、图片数 1~2」的范围里继续上探 */
   function cardRoot(el) {
     if (!el || !el.getBoundingClientRect) return el;
     var baseW = el.getBoundingClientRect().width;
     if (baseW < 80) return el;
-    var card = el, i = 0;
+    var card = el,
+      i = 0;
     while (card && i++ < 4) {
       if (card.getElementsByTagName && card.getElementsByTagName('img').length > 0) break;
       var up = card.parentElement;
-      if (!up || up === document.body) { card = null; break; }
+      if (!up || up === document.body) {
+        card = null;
+        break;
+      }
       var ur = up.getBoundingClientRect();
-      if (ur.width > baseW * 1.6 + 24) { card = null; break; }
+      if (ur.width > baseW * 1.6 + 24) {
+        card = null;
+        break;
+      }
       card = up;
     }
     if (!card) return el;
@@ -183,7 +218,7 @@
   var prefetchTimer = null;
   function schedulePrefetch(el) {
     if (IS_PLAYER || !el) return;
-    var action = el.__tvAction || el;
+    var action = el.__tvAction || actionOf(el);
     var oc = action && action.getAttribute ? action.getAttribute('onclick') : null;
     if (!oc) return;
     var m = oc.match(/showDetails\('([^']*)','([^']*)','([^']*)'\)/);
@@ -224,7 +259,9 @@
       } catch (e2) {}
     }
     if (zoneOf(el) !== 'nav') lastContentEl = el;
-    try { schedulePrefetch(el); } catch (e) {}
+    try {
+      schedulePrefetch(el);
+    } catch (e) {}
     if (scroll !== false && zoneOf(el) !== 'nav') {
       try {
         el.scrollIntoView({
@@ -265,52 +302,41 @@
   var kbEl = null;
   var kbInput = null;
   var KB_ROWS = ['1234567890'.split(''), 'QWERTYUIOP'.split(''), 'ASDFGHJKL'.split(''), 'ZXCVBNM'.split('')];
-
   function kbCss() {
     if (document.getElementById('lv-kb-css')) return;
     var st = document.createElement('style');
     st.id = 'lv-kb-css';
-    st.textContent = [
-      '#lv-kb{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;display:none;flex-direction:column;background:rgba(12,14,20,.97);border-top:1px solid #2a2f3a;padding:10px 16px 14px}',
-      '#lv-kb .kb-head{display:flex;align-items:center;margin-bottom:8px}',
-      '#lv-kb .kb-title{color:#9aa4b2;font-size:14px}',
-      '#lv-kb .kb-preview{color:#fff;font-size:20px;font-weight:600;min-height:30px;background:#171b24;border:1px solid #2a2f3a;border-radius:8px;padding:4px 12px;flex:1;margin:0 12px;overflow:hidden;white-space:nowrap}',
-      '#lv-kb .kb-row{display:flex;justify-content:center;margin-top:6px}',
-      '#lv-kb .tv-kb-key{width:58px;height:44px;border-radius:8px;background:#1e2430;color:#fff;border:1px solid #2f3745;font-size:17px;line-height:1;margin:0 3px}',
-      '#lv-kb .tv-kb-key.wide{width:120px}',
-      '#lv-kb .tv-kb-key.accent{background:#e11d63;border-color:#e11d63}'
-    ].join('\n');
+    st.textContent = ['#lv-kb{position:fixed;left:0;right:0;bottom:0;z-index:2147483000;display:none;flex-direction:column;background:rgba(12,14,20,.97);border-top:1px solid #2a2f3a;padding:10px 16px 14px}', '#lv-kb .kb-head{display:flex;align-items:center;margin-bottom:8px}', '#lv-kb .kb-title{color:#9aa4b2;font-size:14px}', '#lv-kb .kb-preview{color:#fff;font-size:20px;font-weight:600;min-height:30px;background:#171b24;border:1px solid #2a2f3a;border-radius:8px;padding:4px 12px;flex:1;margin:0 12px;overflow:hidden;white-space:nowrap}', '#lv-kb .kb-row{display:flex;justify-content:center;margin-top:6px}', '#lv-kb .tv-kb-key{width:58px;height:44px;border-radius:8px;background:#1e2430;color:#fff;border:1px solid #2f3745;font-size:17px;line-height:1;margin:0 3px}', '#lv-kb .tv-kb-key.wide{width:120px}', '#lv-kb .tv-kb-key.accent{background:#e11d63;border-color:#e11d63}'].join('\n');
     document.head.appendChild(st);
   }
-
   function updateKbPreview() {
     if (!kbEl || !kbInput) return;
     var pr = kbEl.querySelector('.kb-preview');
     if (pr) pr.textContent = kbInput.value || '';
   }
-
   function kbAppend(ch) {
     if (!kbInput) return;
     kbInput.value = (kbInput.value || '') + ch;
     updateKbPreview();
   }
-
   function kbBackspace() {
     if (!kbInput) return;
     var v = kbInput.value || '';
     kbInput.value = v.slice(0, Math.max(0, v.length - 1));
     updateKbPreview();
   }
-
   function kbSearch() {
     var input = kbInput;
     closeKeyboard();
     if (input && input.id === 'searchInput' && typeof window.search === 'function') {
-      try { window.search(); } catch (e) {}
+      try {
+        window.search();
+      } catch (e) {}
     }
-    setTimeout(function () { focusResults(); }, 400);
+    setTimeout(function () {
+      focusResults();
+    }, 400);
   }
-
   function buildKeyboard() {
     kbCss();
     var el = document.createElement('div');
@@ -326,7 +352,9 @@
     done.className = 'tv-kb-key accent';
     done.textContent = '搜索';
     done.addEventListener('click', kbSearch);
-    head.appendChild(title); head.appendChild(prev); head.appendChild(done);
+    head.appendChild(title);
+    head.appendChild(prev);
+    head.appendChild(done);
     el.appendChild(head);
     KB_ROWS.forEach(function (row) {
       var r = document.createElement('div');
@@ -335,7 +363,9 @@
         var b = document.createElement('button');
         b.className = 'tv-kb-key';
         b.textContent = ch;
-        b.addEventListener('click', function () { kbAppend(ch.toLowerCase()); });
+        b.addEventListener('click', function () {
+          kbAppend(ch.toLowerCase());
+        });
         r.appendChild(b);
       });
       el.appendChild(r);
@@ -347,10 +377,12 @@
       b.className = 'tv-kb-key wide';
       b.textContent = label;
       b.addEventListener('click', function () {
-        if (label === '空格') kbAppend(' ');
-        else if (label === '删除') kbBackspace();
-        else if (label === '清空') { if (kbInput) { kbInput.value = ''; updateKbPreview(); } }
-        else closeKeyboard();
+        if (label === '空格') kbAppend(' ');else if (label === '删除') kbBackspace();else if (label === '清空') {
+          if (kbInput) {
+            kbInput.value = '';
+            updateKbPreview();
+          }
+        } else closeKeyboard();
       });
       last.appendChild(b);
     });
@@ -358,11 +390,12 @@
     document.body.appendChild(el);
     kbEl = el;
   }
-
   function openKeyboard(input) {
     if (!kbEl) buildKeyboard();
     kbInput = input;
-    try { input.readOnly = true; } catch (e) {}
+    try {
+      input.readOnly = true;
+    } catch (e) {}
     kbEl.style.display = 'flex';
     updateKbPreview();
     setTimeout(function () {
@@ -370,7 +403,6 @@
       focusEl(keys[10] || keys[0]);
     }, 60);
   }
-
   function closeKeyboard() {
     if (!kbEl) return;
     kbEl.style.display = 'none';
@@ -378,13 +410,13 @@
     kbInput = null;
     if (input) {
       setTimeout(function () {
-        try { if (document.body.contains(input)) focusEl(input); } catch (e) {}
+        try {
+          if (document.body.contains(input)) focusEl(input);
+        } catch (e) {}
       }, 60);
     }
   }
-
   function focusResults() {
-
     setTimeout(function () {
       var box = document.getElementById('results') || document.getElementById('resultsArea');
       if (!box) return;
@@ -534,7 +566,7 @@
       var mask = drawers[j].closest ? drawers[j].closest('.lv-src-mask') : null;
       var host = mask || drawers[j].parentElement;
       try {
-        if (mask) mask.remove(); else drawers[j].remove();
+        if (mask) mask.remove();else drawers[j].remove();
       } catch (e) {}
       if (host && typeof window.lvCloseDrawer === 'function') {
         try {
@@ -731,7 +763,9 @@
         return 'ime';
       }
       try {
-        (el.__tvAction || el).click();
+        var act = el.__tvAction;
+        if (!act || !document.body.contains(act)) act = actionOf(el);
+        act.click();
       } catch (e) {}
       handleClickSideEffects(el);
       focusIntoOverlay();
@@ -794,7 +828,9 @@
       return 'ime';
     }
     try {
-      (el.__tvAction || el).click();
+      var act2 = el.__tvAction;
+      if (!act2 || !document.body.contains(act2)) act2 = actionOf(el);
+      act2.click();
     } catch (e) {}
     handleClickSideEffects(el);
     focusIntoOverlay();
@@ -802,7 +838,10 @@
   }
   function navKey(name) {
     if (name === 'BACK') {
-      if (kbEl && kbEl.style.display !== 'none') { closeKeyboard(); return 'handled'; }
+      if (kbEl && kbEl.style.display !== 'none') {
+        closeKeyboard();
+        return 'handled';
+      }
       return homeBack();
     }
     if (name === 'OK') return press();
@@ -857,7 +896,12 @@
     // 输入框交回系统输入法（酷开 T9 全拼）；自绘键盘只打英文，已停用
     setTimeout(function () {
       var si = document.getElementById('searchInput');
-      if (si) { try { si.readOnly = false; si.removeAttribute('readonly'); } catch (e) {} }
+      if (si) {
+        try {
+          si.readOnly = false;
+          si.removeAttribute('readonly');
+        } catch (e) {}
+      }
     }, 800);
     log('TV mode on', IS_PLAYER ? 'player' : 'main');
     if (IS_PLAYER) {
@@ -907,7 +951,18 @@
     return handle(String(name || '').toUpperCase());
   };
   window.__tvFocus = function (el) {
-    try { focusEl(el); } catch (e) {}
+    try {
+      focusEl(el);
+    } catch (e) {}
+  };
+  /** 搜索出结果后把焦点送进结果区：点海报 → 搜索 这条链路上不能丢焦点 */
+  window.__tvFocusResults = function () {
+    setTimeout(function () {
+      var box = qs('results');
+      if (!box) return;
+      var first = collect(box)[0];
+      if (first) focusEl(first);
+    }, 250);
   };
   window.__tvBoot = function () {
     try {

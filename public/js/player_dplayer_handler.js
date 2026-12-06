@@ -6,8 +6,23 @@
 // Assumes showError, showPositionRestoreHint, setupProgressBarPreciseClicks, saveToHistory, 
 // startProgressSaveInterval, setupLongPressSpeedControl, playNextEpisode are global or imported.
 
-function initPlayer(videoUrl, sourceCode) {
+function initPlayer(videoUrl, sourceCode, lvResolved) {
   if (!videoUrl) return;
+  // 采集站常给 /share/<id>、/play/<id> 这种网页，hls.js 只会拿到 HTML。
+  // 先解析出真正的 m3u8（带 sign），再交给播放器；失败就按原地址继续，不阻断。
+  if (!lvResolved && !/\.m3u8(\?|$)/i.test(videoUrl) && typeof window.lvResolveMedia === 'function') {
+    const loadingBox = document.getElementById('loading');
+    if (loadingBox) {
+      loadingBox.style.display = 'flex';
+      loadingBox.innerHTML = '<div class="loading-spinner"></div>';
+    }
+    window.lvResolveMedia(videoUrl).then(function (real) {
+      initPlayer(real || videoUrl, sourceCode, true);
+    }).catch(function () {
+      initPlayer(videoUrl, sourceCode, true);
+    });
+    return;
+  }
   let dplayerErrorTimeout = null;
   let hlsPlaybackStarted = false;
   let errorDisplayedGlobal = false;
@@ -25,10 +40,11 @@ function initPlayer(videoUrl, sourceCode) {
     loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
     enableWorker: true,
     lowLatencyMode: false,
-    backBufferLength: 60,
-    maxBufferLength: 20,
-    maxMaxBufferLength: 40,
-    maxBufferSize: 24 * 1000 * 1000,
+    backBufferLength: 30,
+    maxBufferLength: 30,
+    maxMaxBufferLength: 60,
+    maxBufferSize: 40 * 1000 * 1000,
+    capLevelToPlayerSize: false,
     maxBufferHole: 0.5,
     fragLoadingMaxRetry: 6,
     fragLoadingMaxRetryTimeout: 64000,
@@ -89,7 +105,9 @@ function initPlayer(videoUrl, sourceCode) {
           videoElement.addEventListener('playing', function () {
             hlsPlaybackStarted = true;
             errorDisplayedGlobal = false;
-            try { if (watchdogTimer) clearTimeout(watchdogTimer); } catch (e) {}
+            try {
+              if (watchdogTimer) clearTimeout(watchdogTimer);
+            } catch (e) {}
             document.getElementById('loading').style.display = 'none';
             document.getElementById('error').style.display = 'none';
             if (dplayerErrorTimeout) {
@@ -109,6 +127,38 @@ function initPlayer(videoUrl, sourceCode) {
           videoElement.appendChild(sourceElementForAirplay);
           videoElement.disableRemotePlayback = false;
           hls.on(Hls.Events.MANIFEST_PARSED, function () {
+            // 电视 WebView 上 1080p 高码率是卡顿主因：默认封顶 720p（设置里可用 lvMaxHeight 改）
+            try {
+              let cap = 0;
+              try {
+                cap = parseInt(localStorage.getItem('lvMaxHeight') || '0', 10) || 0;
+              } catch (e) {}
+              if (!cap && window.__TV_MODE) cap = 720;
+              if (cap && hls.levels && hls.levels.length) {
+                let best = -1,
+                  bestH = 0;
+                for (let li = 0; li < hls.levels.length; li++) {
+                  const hh = hls.levels[li].height || 0;
+                  if (hh && hh <= cap && hh > bestH) {
+                    bestH = hh;
+                    best = li;
+                  }
+                }
+                if (best < 0) {
+                  best = 0;
+                  bestH = 1e9;
+                  for (let lj = 0; lj < hls.levels.length; lj++) {
+                    const h2 = hls.levels[lj].height || 1e9;
+                    if (h2 < bestH) {
+                      bestH = h2;
+                      best = lj;
+                    }
+                  }
+                }
+                hls.autoLevelCapping = best;
+                console.log('[LV] 画质封顶', cap + 'p', 'level', best, bestH);
+              }
+            } catch (e) {}
             if (autoplayEnabled) {
               videoElement.play().catch(e => console.warn('自动播放被阻止:', e));
             }
@@ -120,7 +170,12 @@ function initPlayer(videoUrl, sourceCode) {
             if (dead) return;
             dead = true;
             hlsPlaybackStarted = false;
-            try { if (currentHls) { currentHls.destroy(); currentHls = null; } } catch (e) {}
+            try {
+              if (currentHls) {
+                currentHls.destroy();
+                currentHls = null;
+              }
+            } catch (e) {}
             let msg = '这个源播不了（' + reason + (code ? ' ' + code : '') + '）';
             try {
               const loading = document.getElementById('loading');
@@ -136,7 +191,6 @@ function initPlayer(videoUrl, sourceCode) {
             } catch (e) {}
           }
           window.__lvKillPlayer = killPlayer;
-
           hls.on(Hls.Events.ERROR, function (event, data) {
             if (!data) return;
             console.log('HLS事件:', event, '数据:', data);
@@ -146,7 +200,9 @@ function initPlayer(videoUrl, sourceCode) {
               if (data.details === 'bufferAppendError') {
                 bufferAppendErrorCount++;
                 if (bufferAppendErrorCount >= 3 && !hlsPlaybackStarted) {
-                  try { hls.recoverMediaError(); } catch (e) {}
+                  try {
+                    hls.recoverMediaError();
+                  } catch (e) {}
                 }
               }
               return;
@@ -161,10 +217,17 @@ function initPlayer(videoUrl, sourceCode) {
             if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
               mediaRetry++;
               if (mediaRetry === 1) {
-                try { hls.recoverMediaError(); return; } catch (e) {}
+                try {
+                  hls.recoverMediaError();
+                  return;
+                } catch (e) {}
               }
               if (mediaRetry === 2) {
-                try { hls.swapAudioCodec(); hls.recoverMediaError(); return; } catch (e) {}
+                try {
+                  hls.swapAudioCodec();
+                  hls.recoverMediaError();
+                  return;
+                } catch (e) {}
               }
               killPlayer('解码失败');
               return;
@@ -174,7 +237,9 @@ function initPlayer(videoUrl, sourceCode) {
             if (netRetry <= 3) {
               setTimeout(function () {
                 if (dead) return;
-                try { hls.startLoad(); } catch (e) {}
+                try {
+                  hls.startLoad();
+                } catch (e) {}
               }, 800 * Math.pow(2, netRetry - 1));
               return;
             }
@@ -502,8 +567,7 @@ function initPlayer(videoUrl, sourceCode) {
     // c 在原版里是 DPlayer 的文案表；不同构建下可能不存在，取到再用，取不到就跳过
     let langDict = null;
     try {
-      if (typeof c !== 'undefined' && c && c[lang]) langDict = c;
-      else if (window.DPlayer && DPlayer.options && DPlayer.options.lang) langDict = DPlayer.options.lang;
+      if (typeof c !== 'undefined' && c && c[lang]) langDict = c;else if (window.DPlayer && DPlayer.options && DPlayer.options.lang) langDict = DPlayer.options.lang;
     } catch (e) {}
     if (translations[lang] && langDict && langDict[lang]) {
       for (const key in translations[lang]) {

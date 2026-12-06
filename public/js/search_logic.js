@@ -1,4 +1,63 @@
 // 搜索功能 - 修改为支持多选API和多页结果
+// 结果区 HTML：渐进渲染与最终渲染共用
+function lvBuildResultsHTML(allList) {
+  const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') === 'true';
+  if (yellowFilterEnabled) {
+    const banned = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'];
+    allList = allList.filter(item => {
+      const typeName = item.type_name || '';
+      return !banned.some(keyword => typeName.includes(keyword));
+    });
+  }
+  const safeResults = allList.map(item => {
+    const safeId = item.vod_id ? item.vod_id.toString().replace(/[^\w-]/g, '') : '';
+    const safeName = (item.vod_name || '').toString().replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
+    const sourceInfo = item.source_name ? `<span class="bg-[#222] text-xs px-1.5 py-0.5 rounded-full">${item.source_name.replace(/</g, '<').replace(/>/g, '>')}</span>` : '';
+    const sourceCode = item.source_code || '';
+    const apiUrlAttr = item.api_url ? `data-api-url="${item.api_url.replace(/"/g, '"')}"` : '';
+    const hasCover = item.vod_pic && item.vod_pic.startsWith('http');
+
+    // showDetails is expected to be in details_modal.js
+    return `
+              <div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md" 
+                   onclick="if(typeof showDetails === 'function') showDetails('${safeId}','${safeName}','${sourceCode}'); else console.error('showDetails not defined')" ${apiUrlAttr}>
+                  <div class="flex h-full">
+                      ${hasCover ? `
+                      <div class="relative flex-shrink-0 search-card-img-container">
+                          <img src="${item.vod_pic}" alt="${safeName}" 
+                               class="h-full w-full object-cover transition-transform hover:scale-110" 
+                               onerror="this.onerror=null; this.src='https://via.placeholder.com/300x450?text=无封面'; this.classList.add('object-contain');" 
+                               loading="lazy">
+                          <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
+                      </div>` : ''}
+                      
+                      <div class="p-2 flex flex-col flex-grow">
+                          <div class="flex-grow">
+                              <h3 class="font-semibold mb-2 break-words line-clamp-2 ${hasCover ? '' : 'text-center'}" title="${safeName}">${safeName}</h3>
+                              
+                              <div class="flex flex-wrap ${hasCover ? '' : 'justify-center'} gap-1 mb-2">
+                                  ${(item.type_name || '').toString().replace(/</g, '<') ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-blue-500 text-blue-300">
+                                        ${(item.type_name || '').toString().replace(/</g, '<')}
+                                    </span>` : ''}
+                                  ${item.vod_year || '' ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-purple-500 text-purple-300">
+                                        ${item.vod_year}
+                                    </span>` : ''}
+                              </div>
+                              <p class="text-gray-400 line-clamp-2 overflow-hidden ${hasCover ? '' : 'text-center'} mb-2">
+                                  ${(item.vod_remarks || '暂无介绍').toString().replace(/</g, '<')}
+                              </p>
+                          </div>
+                          
+                          <div class="flex justify-between items-center mt-1 pt-1 border-t border-gray-800">
+                              ${sourceInfo ? `<div>${sourceInfo}</div>` : '<div></div>'}
+                          </div>
+                      </div>
+                  </div>
+              </div>
+          `;
+  }).join('');
+  return safeResults;
+}
 async function search() {
   // 密码保护校验
   if (window.isPasswordProtected && window.isPasswordVerified) {
@@ -162,6 +221,30 @@ async function search() {
         return [];
       }
     });
+    // 渐进渲染：哪个源先回来就先上屏，不再等最慢的那个（电视上 5 秒空转 = “点了没反应”）
+    const lvPartial = [];
+    let lvFlushTimer = 0;
+    let lvFlushed = false;
+    searchPromises.forEach(p => {
+      p.then(list => {
+        if (!Array.isArray(list) || !list.length) return;
+        lvPartial.push(...list);
+        if (lvFlushTimer) return;
+        lvFlushTimer = setTimeout(() => {
+          lvFlushTimer = 0;
+          if (!lvPartial.length) return;
+          const box = document.getElementById('results');
+          if (!box) return;
+          box.innerHTML = lvBuildResultsHTML(lvPartial);
+          const cnt = document.getElementById('searchResultsCount');
+          if (cnt) cnt.textContent = lvPartial.length;
+          const area = document.getElementById('resultsArea');
+          if (area) area.classList.remove('hidden');
+          if (typeof hideLoading === 'function') hideLoading();
+          lvFlushed = true;
+        }, 120);
+      }).catch(() => {});
+    });
     const resultsArray = await Promise.all(searchPromises);
     resultsArray.forEach(results => {
       if (Array.isArray(results) && results.length > 0) {
@@ -189,62 +272,7 @@ async function search() {
       if (typeof hideLoading === 'function') hideLoading();else console.log("Loading complete."); // Assuming hideLoading is global
       return;
     }
-    const yellowFilterEnabled = localStorage.getItem('yellowFilterEnabled') === 'true';
-    if (yellowFilterEnabled) {
-      const banned = ['伦理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG', '网红主播', '色情片', '同性片', '福利视频', '福利片'];
-      allResults = allResults.filter(item => {
-        const typeName = item.type_name || '';
-        return !banned.some(keyword => typeName.includes(keyword));
-      });
-    }
-    const safeResults = allResults.map(item => {
-      const safeId = item.vod_id ? item.vod_id.toString().replace(/[^\w-]/g, '') : '';
-      const safeName = (item.vod_name || '').toString().replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-      const sourceInfo = item.source_name ? `<span class="bg-[#222] text-xs px-1.5 py-0.5 rounded-full">${item.source_name.replace(/</g, '<').replace(/>/g, '>')}</span>` : '';
-      const sourceCode = item.source_code || '';
-      const apiUrlAttr = item.api_url ? `data-api-url="${item.api_url.replace(/"/g, '"')}"` : '';
-      const hasCover = item.vod_pic && item.vod_pic.startsWith('http');
-
-      // showDetails is expected to be in details_modal.js
-      return `
-                <div class="card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md" 
-                     onclick="if(typeof showDetails === 'function') showDetails('${safeId}','${safeName}','${sourceCode}'); else console.error('showDetails not defined')" ${apiUrlAttr}>
-                    <div class="flex h-full">
-                        ${hasCover ? `
-                        <div class="relative flex-shrink-0 search-card-img-container">
-                            <img src="${item.vod_pic}" alt="${safeName}" 
-                                 class="h-full w-full object-cover transition-transform hover:scale-110" 
-                                 onerror="this.onerror=null; this.src='https://via.placeholder.com/300x450?text=无封面'; this.classList.add('object-contain');" 
-                                 loading="lazy">
-                            <div class="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent"></div>
-                        </div>` : ''}
-                        
-                        <div class="p-2 flex flex-col flex-grow">
-                            <div class="flex-grow">
-                                <h3 class="font-semibold mb-2 break-words line-clamp-2 ${hasCover ? '' : 'text-center'}" title="${safeName}">${safeName}</h3>
-                                
-                                <div class="flex flex-wrap ${hasCover ? '' : 'justify-center'} gap-1 mb-2">
-                                    ${(item.type_name || '').toString().replace(/</g, '<') ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-blue-500 text-blue-300">
-                                          ${(item.type_name || '').toString().replace(/</g, '<')}
-                                      </span>` : ''}
-                                    ${item.vod_year || '' ? `<span class="text-xs py-0.5 px-1.5 rounded bg-opacity-20 bg-purple-500 text-purple-300">
-                                          ${item.vod_year}
-                                      </span>` : ''}
-                                </div>
-                                <p class="text-gray-400 line-clamp-2 overflow-hidden ${hasCover ? '' : 'text-center'} mb-2">
-                                    ${(item.vod_remarks || '暂无介绍').toString().replace(/</g, '<')}
-                                </p>
-                            </div>
-                            
-                            <div class="flex justify-between items-center mt-1 pt-1 border-t border-gray-800">
-                                ${sourceInfo ? `<div>${sourceInfo}</div>` : '<div></div>'}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `;
-    }).join('');
-    resultsDiv.innerHTML = safeResults;
+    resultsDiv.innerHTML = lvBuildResultsHTML(allResults);
   } catch (error) {
     console.error('搜索错误:', error);
     if (error.name === 'AbortError') {

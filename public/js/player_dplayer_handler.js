@@ -25,10 +25,10 @@ function initPlayer(videoUrl, sourceCode) {
     loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
     enableWorker: true,
     lowLatencyMode: false,
-    backBufferLength: 90,
-    maxBufferLength: 30,
-    maxMaxBufferLength: 60,
-    maxBufferSize: 30 * 1000 * 1000,
+    backBufferLength: 60,
+    maxBufferLength: 20,
+    maxMaxBufferLength: 40,
+    maxBufferSize: 24 * 1000 * 1000,
     maxBufferHole: 0.5,
     fragLoadingMaxRetry: 6,
     fragLoadingMaxRetryTimeout: 64000,
@@ -89,6 +89,7 @@ function initPlayer(videoUrl, sourceCode) {
           videoElement.addEventListener('playing', function () {
             hlsPlaybackStarted = true;
             errorDisplayedGlobal = false;
+            try { if (watchdogTimer) clearTimeout(watchdogTimer); } catch (e) {}
             document.getElementById('loading').style.display = 'none';
             document.getElementById('error').style.display = 'none';
             if (dplayerErrorTimeout) {
@@ -112,38 +113,72 @@ function initPlayer(videoUrl, sourceCode) {
               videoElement.play().catch(e => console.warn('自动播放被阻止:', e));
             }
           });
+          let netRetry = 0;
+          let mediaRetry = 0;
+          let dead = false;
+          function killPlayer(reason, code) {
+            if (dead) return;
+            dead = true;
+            hlsPlaybackStarted = false;
+            try { if (currentHls) { currentHls.destroy(); currentHls = null; } } catch (e) {}
+            let msg = '这个源播不了（' + reason + (code ? ' ' + code : '') + '）';
+            try {
+              const loading = document.getElementById('loading');
+              if (loading) loading.style.display = 'none';
+            } catch (e) {}
+            try {
+              if (typeof showError === 'function') showError(msg + '，正在自动换源…');
+            } catch (e) {}
+            try {
+              if (typeof window.__lvPlayFail === 'function') {
+                window.__lvPlayFail(reason + (code ? ' ' + code : ''));
+              }
+            } catch (e) {}
+          }
+          window.__lvKillPlayer = killPlayer;
+
           hls.on(Hls.Events.ERROR, function (event, data) {
+            if (!data) return;
             console.log('HLS事件:', event, '数据:', data);
-            errorCount++;
-            if (data.details === 'bufferAppendError') {
-              bufferAppendErrorCount++;
-              console.warn(`bufferAppendError 发生 ${bufferAppendErrorCount} 次`);
-              if (hlsPlaybackStarted) {
-                console.log('视频已在播放中，忽略bufferAppendError');
-                return;
+            const httpCode = data.response && (data.response.code || data.response.status);
+            const badHttp = typeof httpCode === 'number' && httpCode >= 400;
+            if (!data.fatal) {
+              if (data.details === 'bufferAppendError') {
+                bufferAppendErrorCount++;
+                if (bufferAppendErrorCount >= 3 && !hlsPlaybackStarted) {
+                  try { hls.recoverMediaError(); } catch (e) {}
+                }
               }
-              if (bufferAppendErrorCount >= 3) {
-                hls.recoverMediaError();
-              }
+              return;
             }
-            if (data.fatal && !hlsPlaybackStarted) {
-              console.error('致命HLS错误:', data);
-              switch (data.type) {
-                case Hls.ErrorTypes.NETWORK_ERROR:
-                  console.log("尝试恢复网络错误");
-                  hls.startLoad();
-                  break;
-                case Hls.ErrorTypes.MEDIA_ERROR:
-                  console.log("尝试恢复媒体错误");
-                  hls.recoverMediaError();
-                  break;
-                default:
-                  if (errorCount > 3 && !errorDisplayedGlobal) {
-                    showError('视频加载失败，可能是格式不兼容或源不可用 (HLS error)');
-                  }
-                  break;
-              }
+            if (hlsPlaybackStarted) return;
+            console.warn('致命HLS错误:', data.type, data.details, httpCode || '');
+            // 4xx/5xx 是永久性错误：重试没有意义，直接判死换源
+            if (badHttp) {
+              killPlayer('源返回 ' + httpCode, httpCode);
+              return;
             }
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+              mediaRetry++;
+              if (mediaRetry === 1) {
+                try { hls.recoverMediaError(); return; } catch (e) {}
+              }
+              if (mediaRetry === 2) {
+                try { hls.swapAudioCodec(); hls.recoverMediaError(); return; } catch (e) {}
+              }
+              killPlayer('解码失败');
+              return;
+            }
+            // 网络类：最多 3 次指数退避，仍失败就判死，绝不无限 startLoad
+            netRetry++;
+            if (netRetry <= 3) {
+              setTimeout(function () {
+                if (dead) return;
+                try { hls.startLoad(); } catch (e) {}
+              }, 800 * Math.pow(2, netRetry - 1));
+              return;
+            }
+            killPlayer('网络错误', '已重试3次');
           });
           hls.on(Hls.Events.FRAG_LOADED, () => {
             document.getElementById('loading').style.display = 'none';
@@ -156,6 +191,19 @@ function initPlayer(videoUrl, sourceCode) {
     } // Explicitly no comma after video if it's the last property of DPlayer options
   });
   window.__lvdp = dp;
+
+  // 首帧看门狗：12 秒还没有任何可播迹象，判死并交给自动换源
+  var watchdogTimer = setTimeout(function () {
+    watchdogTimer = null;
+    if (hlsPlaybackStarted) return;
+    var v = dp && dp.video;
+    if (v && (v.readyState >= 2 || v.currentTime > 0.3)) return;
+    if (typeof window.__lvKillPlayer === 'function') {
+      window.__lvKillPlayer('12秒无画面');
+    } else if (typeof window.__lvPlayFail === 'function') {
+      window.__lvPlayFail('12秒无画面');
+    }
+  }, 12000);
   dp.on('loadedmetadata', function () {
     hlsPlaybackStarted = true;
     errorDisplayedGlobal = false;
@@ -188,10 +236,16 @@ function initPlayer(videoUrl, sourceCode) {
     // Enhanced autoplay logic
     if (autoplayEnabled && dp && dp.video && dp.video.paused) {
       console.log('[PlayerJS] loadedmetadata: Attempting dp.play() due to autoplayEnabled.');
-      dp.play().catch(e => {
-        console.warn("Autoplay attempt on loadedmetadata failed. This might be due to browser policy requiring user interaction.", e);
-        // Optionally, you could show a "Click to play" button if autoplay is blocked.
-      });
+      try {
+        const playing = dp.play();
+        if (playing && typeof playing.catch === 'function') {
+          playing.catch(function (e) {
+            console.warn('Autoplay attempt on loadedmetadata failed.', e);
+          });
+        }
+      } catch (e) {
+        console.warn('dp.play() threw', e);
+      }
     }
     if (typeof setupProgressBarPreciseClicks === 'function') setupProgressBarPreciseClicks();
     setTimeout(saveToHistory, 3000);
@@ -445,11 +499,15 @@ function initPlayer(videoUrl, sourceCode) {
       }
     };
     const lang = playerInstance.options.lang;
-    if (translations[lang]) {
+    // c 在原版里是 DPlayer 的文案表；不同构建下可能不存在，取到再用，取不到就跳过
+    let langDict = null;
+    try {
+      if (typeof c !== 'undefined' && c && c[lang]) langDict = c;
+      else if (window.DPlayer && DPlayer.options && DPlayer.options.lang) langDict = DPlayer.options.lang;
+    } catch (e) {}
+    if (translations[lang] && langDict && langDict[lang]) {
       for (const key in translations[lang]) {
-        if (!c[lang][key]) {
-          c[lang][key] = translations[lang][key];
-        }
+        if (!langDict[lang][key]) langDict[lang][key] = translations[lang][key];
       }
     }
   }

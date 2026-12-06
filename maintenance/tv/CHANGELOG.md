@@ -1,5 +1,33 @@
 # 变更日志（电视线）
 
+## 2.1.10（2026-12-06）· 播放器防转圈 + 自动换源 + 多线路
+
+- **新增 `public/js/play_sources.js`**：多源探测层。搜索各源（`ac=videolist` 的搜索结果自带播放地址，省掉一次详情请求）→ 解析全部线路 → m3u8 逐层解析 → 首片 Range 探针 → 按真实起播延迟排序
+  - 结果 `sessionStorage` 缓存 10 分钟
+  - 源健康度存 `localStorage`：连续失败 2 次停 30 分钟，5 次停 24 小时，成功即清零
+- **新增 `public/js/player_failover.js`**：换源面板重做 + 自动换源
+  - 每行是 `<button>`（遥控器可聚焦），默认焦点落“正在用”，显示线路 / 延迟 / 集数 / 失败原因
+  - 播放失败或 12s 看门狗触发时，自动切到下一个可用源，`exclude` 链防止来回跳
+  - 切源保留集数与进度；探测过的那一集直接用已解析的 media 地址，少一次 master→media 往返
+- **`player_dplayer_handler.js`**：HLS 错误分型
+  - 4xx/5xx = 永久错误，立即判死换源
+  - 媒体错误：`recoverMediaError` / `swapAudioCodec` 各一次，再判死
+  - 网络错误：800/1600/3200ms 退避，3 次后判死
+  - 新增 12s 首帧看门狗；**不再无限 `startLoad()`**
+  - 缓冲 30/60s → 20/40s，backBuffer 90s → 60s
+- **`details_modal.js`**：详情不再只取 `$$$[0]`，按“m3u8 集数最多”选线路；新增 `lvPrefetchDetail`，焦点停留 250ms 预取详情
+- **`remote_bundle.js`**：`daily.json` / `sources.json` 三镜像并行竞速（之前先撞 jsdelivr 404，白等 2.8s）
+- **`tv_nav.js`**：BACK 先关换源/选集抽屉（含遮罩），不再直接退出播放页；关闭后焦点回内容区
+- 修 `dp.play()` 返回 `undefined` 时 `.catch` 抛错；修 `addCustomVideoViewSettings` 的 `c is not defined`
+- 版本号规则改为 `2.1.<run_number>`
+
+### 验证（2026-12-06，创维 65A3）
+
+- 待装机后补：换源面板 ↑↓ 可走、OK 可切、BACK 关干净
+- 待装机后补：注入已知 502 源，12 秒内自动换源
+- 待装机后补：起播耗时 P50/P90
+
+
 ## 2.0.9（2026-12-06）· 收源 + 系统输入法 + 卡片归并
 
 - **源只留 5 个**：非凡影视、最大资源、360 资源、魔都资源、黑木耳；其余（含 `空内容测试源`）全部删除

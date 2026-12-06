@@ -251,6 +251,10 @@
 
   /* ---------------- 换源抽屉 ---------------- */
   function openSourceSheet() {
+    // 2.1.0：换源面板交给 player_failover.js（按钮行、测速排序、自动换源）
+    if (window.LVFailover && typeof window.LVFailover.open === 'function') {
+      return window.LVFailover.open();
+    }
     if (document.getElementById('lv-src-mask')) return;
     var sources = cfgSources();
     var mask = document.createElement('div');
@@ -596,6 +600,7 @@
   });
   window.lvOpenSources = openSourceSheet;
   window.lvOpenEpisodes = openEpisodeSheet;
+  window.lvSwitchSource = switchSource;
   function boot() {
     injectStyle();
     setNativeMode('normal');

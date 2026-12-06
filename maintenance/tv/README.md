@@ -7,7 +7,7 @@
 | --- | --- |
 | 应用名 | LibreTV 电视版（桌面显示 LibreTV TV） |
 | 包名 | `com.libretv.tv`（与手机版 `com.libretv.app` 不冲突，可共存） |
-| 版本线 | `2.0.<run_number>` |
+| 版本线 | `2.1.<run_number>`（2.1 起：自动选源 + 失败换源） |
 | 目标设备 | 创维 65A3：Android 10 / SDK 29 / **armv7 32 位** / WebView Chromium 74 / 1920×1080@240dpi |
 | 构建 | GitHub Actions `build-apk.yml`，默认 `target=armv7`，产物 `LibreTV-TV-<ver>.apk` |
 | 技术路线 | Tauri 2 + 系统 WebView + 注入式 TV 焦点层（`public/js/tv_nav.js`） |
@@ -26,3 +26,5 @@
 3. 左侧竖排导航固定 112px（仅电视模式），内容区 `padding-left:112px`；← 进导航、→ 回内容。
 4. 播放器不做“自动进全屏”，全屏由用户按 OK 触发，返回先退全屏。
 5. 电视端**不打开任何外部网页**：外链删除 + JS 拦截 + 原生 `canGoBack()` 回退。
+6. 播放**先起播、后测速**：不为了“选最优源”让用户等；后台探针建立备用队列，失败 12 秒内必须换源或给出口。
+7. 换源面板的每一行必须是原生 `<button>`，否则遥控器焦点进不去。

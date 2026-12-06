@@ -66,20 +66,36 @@
     });
   }
   function getJSON(name, ms) {
-    var i = 0;
-    function step() {
-      if (i >= MIRRORS.length) return Promise.resolve(null);
-      var url = MIRRORS[i++] + name + '?t=' + Date.now();
-      return httpText(url, ms).then(function (txt) {
-        if (!txt) return step();
-        try {
-          return JSON.parse(txt);
-        } catch (e) {
-          return step();
-        }
+    // 2.1.0：三个镜像并行竞速，谁先给出合法 JSON 用谁（之前先撞 jsdelivr 404，白等 2.8s）
+    var urls = MIRRORS.map(function (m) {
+      return m + name + '?t=' + Date.now();
+    });
+    return new Promise(function (resolve) {
+      var done = false;
+      var pending = urls.length;
+      function finish(v) {
+        if (done) return;
+        done = true;
+        resolve(v);
+      }
+      urls.forEach(function (u) {
+        httpText(u, ms).then(function (txt) {
+          if (done) return;
+          if (txt) {
+            try {
+              var j = JSON.parse(txt);
+              finish(j);
+              return;
+            } catch (e) {}
+          }
+          pending--;
+          if (pending === 0) finish(null);
+        }).catch(function () {
+          pending--;
+          if (pending === 0) finish(null);
+        });
       });
-    }
-    return step();
+    });
   }
 
   /* ---------- 1. 远程源 ---------- */

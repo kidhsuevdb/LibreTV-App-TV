@@ -39,3 +39,25 @@
 - 返回永远按“页面层级”退，不跳首页
 - 播放器控制条：进度、播放暂停、上一集、下一集、选集、换源、退出
 - 首页横向行 + 触底加载
+
+## 选源与失败恢复（2.1）
+
+```
+index 详情页 ──选最优线路──> player.html?url&title&index&source&source_id
+                                   │
+                                   ├─ 立即起播（不等任何测速）
+                                   ├─ 2.5s 后后台 LVPlay.build(title)
+                                   │    搜索各源 → 解析全部线路 → m3u8→首片探针 → 排序
+                                   └─ 失败/超时 → __lvPlayFail → 队列下一个 → 带 exclude 跳转
+```
+
+- **`play_sources.js`（LVPlay）**：只做“查 + 测”，不碰播放器。`build(title)` 并发 5，单源一次搜索（搜索结果自带 `vod_play_url`），探针解析 master→media→首片 2KB Range。
+- **`player_failover.js`（LVFailover）**：面板与队列。失败来源记健康度，连续失败降权；`exclude` 参数把已试过的源带给下一页，避免 A→B→A 死循环。
+- **换源状态**：`正在用` / `680ms · 192 集` / `首片 502` / `无匹配`，全部显示在行内。
+- **优先级**：历史成功 → 首片延迟 → 集数是否够 → 健康度。自动换源只在“可用且未试过”的源里选。
+
+### 约束
+
+- 探针统一走原生 `make_http_request`（绕 CORS、可带 Referer），失败才回落 `fetch`。
+- 首片探针用 `Range: bytes=0-2047`；不支持的 CDN 会退化成整段下载，6s 超时判超时。
+- 自动换源最多沿 `exclude` 链走完所有可用源，之后弹面板说明原因。

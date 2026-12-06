@@ -73,3 +73,29 @@ OK 时点 `__tvAction` 记录的原始节点。
 ## 14. 卡片焦点框缺一条边
 `outline` 画在元素背景之上、**子元素之下**；海报图铺满整卡时会把上/右/下边盖住，只剩左边可见。
 解法（2.0.9）：卡片焦点框改用 `::after` 绝对定位覆盖层 + `border`，并给卡片补 `position:relative`。
+
+## 9. 播放一直转圈（2.1 修）
+现象：点播放后无限转圈，既不出错也不退出。
+原因：`player_dplayer_handler.js` 对 `data.fatal` 的 `NETWORK_ERROR` 无脑 `hls.startLoad()`——404/502 是永久错误，重启 → 再失败 → 再重启，`showError` 永远走不到。
+解法：按 `data.response.code` 分型；4xx/5xx 直接判死；网络错误退避 3 次；加 12s 首帧看门狗；判死交给 `__lvPlayFail` 自动换源。
+
+## 10. 换源面板遥控器进不去
+现象：抽屉打开后只有“关闭”能聚焦，↑↓ 没反应。
+原因：行是 `<div>`，点击用 `row.onclick = fn` 赋值——这是 JS 属性，**不生成 HTML 的 `onclick` 属性**；`tv_nav.collect()` 只认 `[onclick]` / `tabindex` / `role=button`。
+解法：行改成 `<button type="button">`。
+
+## 11. BACK 关掉抽屉后整页变暗
+原因：`closeTopModal()` 只删 `.lv-src-panel`，留下 `.lv-src-mask`；`window.lvCloseDrawer` 从未定义。
+解法：按 `.lv-src-mask` 祖先整层删除，并调用面板自己的 close；`playerKey('BACK')` 先关抽屉再退出播放页。
+
+## 12. `dp.play()` 没有返回值
+现象：`Uncaught TypeError: Cannot read properties of undefined (reading 'catch')`，loadedmetadata 后续逻辑（进度恢复、历史保存）全被跳过。
+解法：`const p = dp.play(); if (p && p.catch) p.catch(...)`，并包 try/catch。
+
+## 13. jsdelivr 对私有仓库永远 404
+现象：首页 `daily.json` 每次先等 2.8s 再换镜像。
+解法：三镜像并行竞速，谁先返回合法 JSON 用谁；不要顺序重试。
+
+## 14. 采集站只给第一组线路不够用
+现象：线路1 死链、线路2 可用，但详情页永远用 `$$$[0]`。
+解法：解析全部组，按 m3u8 集数选；换源面板也按“源 × 线路”给候选。

@@ -1,3 +1,47 @@
+// 详情 URL 与带缓存的取数（电视聚焦预取 + 点开复用）
+function lvDetailUrl(sourceCode, id) {
+  try {
+    if (String(sourceCode).indexOf('custom_') === 0) {
+      const customIndex = String(sourceCode).replace('custom_', '');
+      const customApi = typeof getCustomApiInfo === 'function' ? getCustomApiInfo(customIndex) : null;
+      if (!customApi) return null;
+      const base = customApi.detail || customApi.url;
+      return base + API_CONFIG.detail.path + encodeURIComponent(id);
+    }
+    const site = API_SITES[sourceCode];
+    if (!site) return null;
+    return (site.detail || site.api) + API_CONFIG.detail.path + encodeURIComponent(id);
+  } catch (e) {
+    return null;
+  }
+}
+function lvDetailText(sourceCode, id, timeoutSecs) {
+  window.__lvDetailCache = window.__lvDetailCache || {};
+  const key = sourceCode + ':' + id;
+  const hit = window.__lvDetailCache[key];
+  if (hit && Date.now() - hit.at < 180000) {
+    console.log('[LV] detail cache hit', key);
+    return Promise.resolve(hit.body);
+  }
+  const url = lvDetailUrl(sourceCode, id);
+  if (!url) return Promise.reject(new Error('detail url not found'));
+  return tauriConstants.invoke('make_http_request', {
+    options: { url: url, method: 'GET', headers: API_CONFIG.detail.headers, timeout_secs: timeoutSecs || 15 }
+  }).then(function (res) {
+    if (!(res.status >= 200 && res.status < 300)) {
+      throw new Error('Failed to fetch details (via Rust). Status: ' + res.status);
+    }
+    window.__lvDetailCache[key] = { at: Date.now(), body: res.body };
+    return res.body;
+  });
+}
+window.lvPrefetchDetail = function (id, sourceCode) {
+  if (!id || !sourceCode || !tauriConstants || !tauriConstants.invoke) return;
+  try {
+    lvDetailText(sourceCode, id, 8).catch(function () {});
+  } catch (e) {}
+};
+
 // 显示详情 - 修改为支持自定义API
 async function showDetails(id, vod_name, sourceCode) {
   // 密码保护校验
@@ -22,36 +66,8 @@ async function showDetails(id, vod_name, sourceCode) {
       console.error('[MY_APP_DEBUG_APP_DETAIL] Tauri invoke function is not available.');
       throw new Error('Tauri API (invoke) not available for detail request.');
     }
-    let detailApiUrl;
-    // API_CONFIG and API_SITES assumed to be global
-    if (sourceCode.startsWith('custom_')) {
-      const customIndex = sourceCode.replace('custom_', '');
-      // getCustomApiInfo from api_management.js
-      const customApi = typeof getCustomApiInfo === 'function' ? getCustomApiInfo(customIndex) : null;
-      if (!customApi) throw new Error('Custom API not found for detail request');
-      const baseDetailUrl = customApi.detail || customApi.url;
-      detailApiUrl = baseDetailUrl + API_CONFIG.detail.path + encodeURIComponent(id);
-    } else {
-      const apiSite = API_SITES[sourceCode];
-      if (!apiSite) throw new Error('API site config not found for detail request');
-      const baseDetailUrl = apiSite.detail || apiSite.api;
-      detailApiUrl = baseDetailUrl + API_CONFIG.detail.path + encodeURIComponent(id);
-    }
-    const requestOptions = {
-      url: detailApiUrl,
-      method: "GET",
-      headers: API_CONFIG.detail.headers,
-      timeout_secs: 15
-    };
-    console.log(`[MY_APP_DEBUG_APP_DETAIL] Invoking make_http_request for details:`, JSON.stringify(requestOptions));
-    const rustResponse = await tauriConstants.invoke('make_http_request', {
-      options: requestOptions
-    });
-    console.log(`[MY_APP_DEBUG_APP_DETAIL] Detail Response from Rust. Status: ${rustResponse.status}. Body preview: ${(rustResponse.body || "").substring(0, 100)}`);
-    if (!(rustResponse.status >= 200 && rustResponse.status < 300)) {
-      throw new Error(`Failed to fetch details (via Rust). Status: ${rustResponse.status}, Body: ${rustResponse.body}`);
-    }
-    const data = JSON.parse(rustResponse.body);
+    const bodyText = await lvDetailText(sourceCode, id, 15);
+    const data = JSON.parse(bodyText);
     const modal = document.getElementById('modal');
     const modalTitleEl = document.getElementById('modalTitle'); // Renamed to avoid conflict
     const modalContent = document.getElementById('modalContent');
@@ -77,23 +93,24 @@ async function showDetails(id, vod_name, sourceCode) {
     let episodesRaw = videoData ? videoData.vod_play_url : null;
     let parsedEpisodes = [];
     if (episodesRaw && typeof episodesRaw === 'string') {
-      const firstSourceGroup = episodesRaw.split('$$$')[0];
-      if (firstSourceGroup) {
-        parsedEpisodes = firstSourceGroup.split('#').map(singleEpisodeStr => {
+      // 2.1.0：不再只取第一条线路，按“m3u8 集数最多”选
+      const groups = String(episodesRaw).split('$$$').map(function (g, gi) {
+        const eps = String(g).split('#').map(function (singleEpisodeStr) {
           const parts = singleEpisodeStr.split('$');
-          if (parts.length > 1 && parts[1] && (parts[1].startsWith('http://') || parts[1].startsWith('https://') || parts[1].includes('.m3u8'))) {
-            return {
-              name: parts[0],
-              url: parts[1].replace(/"/g, '"')
-            };
+          const u = parts.length > 1 ? parts[1] : '';
+          if (u && (u.indexOf('http://') === 0 || u.indexOf('https://') === 0)) {
+            return { name: parts[0], url: u.replace(/"/g, '"') };
           }
           return null;
-        }).filter(ep => ep && ep.url);
+        }).filter(function (ep) { return ep && ep.url; });
+        return { i: gi, eps: eps, m3u8: eps.filter(function (ep) { return /\.m3u8/i.test(ep.url); }).length };
+      }).filter(function (g) { return g.eps.length; });
+      groups.sort(function (a, b) { return (b.m3u8 - a.m3u8) || (b.eps.length - a.eps.length); });
+      if (groups.length) {
+        parsedEpisodes = groups[0].eps;
+        console.log('[LV] detail groups=' + groups.length + ' picked=' + groups[0].i + ' m3u8=' + groups[0].m3u8);
       }
-      console.log('[AppDebug] episodesRaw (full):', episodesRaw.substring(0, 200) + "..."); // Log only a preview
-      console.log('[AppDebug] firstSourceGroup used:', firstSourceGroup ? firstSourceGroup.substring(0, 200) + "..." : "N/A");
       console.log('[AppDebug] parsedEpisodes.length:', parsedEpisodes.length);
-      // console.log('[AppDebug] parsedEpisodes content:', JSON.stringify(parsedEpisodes)); // Can be very long
     }
     if (parsedEpisodes.length > 0) {
       currentEpisodes = parsedEpisodes.map(ep => ep.url); // currentEpisodes from app_globals.js

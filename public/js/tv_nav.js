@@ -179,6 +179,23 @@
     if (curEl && curEl.classList) curEl.classList.remove('tv-focus');
     curEl = null;
   }
+  /* 聚焦停留 250ms 就预取详情，OK 时直接出弹窗（对标“秒进”详情页） */
+  var prefetchTimer = null;
+  function schedulePrefetch(el) {
+    if (IS_PLAYER || !el) return;
+    var action = el.__tvAction || el;
+    var oc = action && action.getAttribute ? action.getAttribute('onclick') : null;
+    if (!oc) return;
+    var m = oc.match(/showDetails\('([^']*)','([^']*)','([^']*)'\)/);
+    if (!m) return;
+    clearTimeout(prefetchTimer);
+    prefetchTimer = setTimeout(function () {
+      if (curEl !== el) return;
+      try {
+        if (typeof window.lvPrefetchDetail === 'function') window.lvPrefetchDetail(m[1], m[3]);
+      } catch (e) {}
+    }, 250);
+  }
   function focusEl(el, scroll) {
     if (!el) return;
     if (curEl === el) return;
@@ -207,6 +224,7 @@
       } catch (e2) {}
     }
     if (zoneOf(el) !== 'nav') lastContentEl = el;
+    try { schedulePrefetch(el); } catch (e) {}
     if (scroll !== false && zoneOf(el) !== 'nav') {
       try {
         el.scrollIntoView({
@@ -513,15 +531,20 @@
     var drawers = document.querySelectorAll('.lv-src-panel,.lv-ep-panel,.lv-drawer,.lv-panel');
     for (var j = 0; j < drawers.length; j++) {
       if (!shown(drawers[j])) continue;
-      var host = drawers[j].parentElement;
+      var mask = drawers[j].closest ? drawers[j].closest('.lv-src-mask') : null;
+      var host = mask || drawers[j].parentElement;
       try {
-        drawers[j].remove();
+        if (mask) mask.remove(); else drawers[j].remove();
       } catch (e) {}
       if (host && typeof window.lvCloseDrawer === 'function') {
         try {
           window.lvCloseDrawer();
         } catch (e) {}
       }
+      // 关掉抽屉后把焦点还给内容区，别停在已删除的节点上
+      setTimeout(function () {
+        if (!curEl || !document.body.contains(curEl)) focusEl(pickDefault());
+      }, 60);
       return true;
     }
     return false;
@@ -644,6 +667,8 @@
     } catch (e) {}
   }
   function playerKey(name) {
+    // 换源/选集抽屉打开时，BACK 先关抽屉（否则会直接退出播放页）
+    if (name === 'BACK' && closeTopModal()) return 'handled';
     if (inCinema()) {
       if (name === 'OK') {
         // 第一次 OK 呼出控制条，控制条出来后再 OK 才是播放/暂停
@@ -880,6 +905,9 @@
   }, true);
   window.__tvKey = function (name) {
     return handle(String(name || '').toUpperCase());
+  };
+  window.__tvFocus = function (el) {
+    try { focusEl(el); } catch (e) {}
   };
   window.__tvBoot = function () {
     try {

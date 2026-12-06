@@ -439,6 +439,10 @@
       var root = scopeRoot();
       if (!root || root === document.body) return;
       if (curEl && root.contains(curEl)) return;
+      if (root.id === 'modal' && typeof window.__tvFocusModal === 'function') {
+        window.__tvFocusModal();
+        return;
+      }
       var first = collect(root)[0];
       if (first) focusEl(first);
     }, 450);
@@ -954,6 +958,23 @@
     try {
       focusEl(el);
     } catch (e) {}
+  };
+  /** 详情弹窗是异步填充的：填完再进弹窗，优先落在第一集，少按两次方向键 */
+  window.__tvFocusModal = function () {
+    setTimeout(function () {
+      var m = qs('modal');
+      if (!m || !shown(m)) return;
+      var first = null;
+      var eps = m.querySelectorAll('.episode-btn');
+      for (var i = 0; i < eps.length; i++) {
+        if (visible(eps[i])) {
+          first = eps[i];
+          break;
+        }
+      }
+      if (!first) first = collect(m)[0];
+      if (first) focusEl(first);
+    }, 120);
   };
   /** 搜索出结果后把焦点送进结果区：点海报 → 搜索 这条链路上不能丢焦点 */
   window.__tvFocusResults = function () {

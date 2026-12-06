@@ -251,7 +251,9 @@
     function render(items) {
       listEl.innerHTML = '';
       if (!items || !items.length) {
-        listEl.innerHTML = '<div class="lv-src-title">没有勾选视频源，或全部源都没有这部片。</div>';
+        listEl.innerHTML = '<div class="lv-src-title">' +
+          (!items ? '正在检测各源…（大约 3–8 秒）' : '没有勾选视频源，或全部源都没有这部片。') +
+          '</div>';
         return;
       }
       var curRow = null;

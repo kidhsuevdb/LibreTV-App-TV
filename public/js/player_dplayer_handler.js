@@ -37,7 +37,7 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
   }
   const hlsConfig = {
     debug: false,
-    loader: adFilteringEnabled ? CustomHlsJsLoader : Hls.DefaultConfig.loader,
+    loader: adFilteringEnabled ? CustomHlsJsLoader : LvHlsLoader,
     enableWorker: true,
     lowLatencyMode: false,
     backBufferLength: 30,
@@ -591,6 +591,37 @@ function initPlayer(videoUrl, sourceCode, lvResolved) {
     }
   }, 10000);
 }
+/** 采集站媒体列表尾部常再贴一段“签名 + 重复片段 + 第二个 ENDLIST”，
+ *  hls.js 1.6 会直接判 levelParsingError（200 但整条源作废）。
+ *  截到第一个 ENDLIST 即可：重复的尾巴本来就是最后两集的副本。 */
+function lvFixPlaylistEndlist(text) {
+  if (!text || typeof text !== 'string') return text;
+  const first = text.indexOf('#EXT-X-ENDLIST');
+  if (first < 0) return text;
+  const second = text.indexOf('#EXT-X-ENDLIST', first + 1);
+  if (second < 0) return text;
+  return text.slice(0, first) + '#EXT-X-ENDLIST\n';
+}
+class LvHlsLoader extends Hls.DefaultConfig.loader {
+  constructor(config) {
+    super(config);
+    const load = this.load.bind(this);
+    this.load = function (context, cfg, callbacks) {
+      if (context && (context.type === 'manifest' || context.type === 'level')) {
+        const onSuccess = callbacks.onSuccess;
+        callbacks.onSuccess = function (response, stats, ctx, xhr) {
+          try {
+            if (response && typeof response.data === 'string') {
+              response.data = lvFixPlaylistEndlist(response.data);
+            }
+          } catch (e) {}
+          return onSuccess(response, stats, ctx, xhr);
+        };
+      }
+      return load(context, cfg, callbacks);
+    };
+  }
+}
 class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
   constructor(config) {
     super(config);
@@ -600,7 +631,7 @@ class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
         const onSuccess = callbacks.onSuccess;
         callbacks.onSuccess = function (response, stats, context) {
           if (response.data && typeof response.data === 'string') {
-            response.data = filterAdsFromM3U8(response.data, true);
+            response.data = lvFixPlaylistEndlist(filterAdsFromM3U8(response.data, true));
           }
           return onSuccess(response, stats, context);
         };

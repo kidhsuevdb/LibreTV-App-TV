@@ -1,3 +1,7 @@
+> **已归档（2026-12-07）**
+> 电视线已并入 `kidhsuevdb/LibreTV-App`，3.0.0 起单仓双产物（`com.libretv.app` / `com.libretv.tv`）。
+> 本仓只读，保留 2.x 历史与 tag `pre-merge-2026-12-07`。
+
 # LibreTV-App 📺
 
 **一个免费、跨平台的在线视频搜索与观看应用。**
